@@ -6,6 +6,7 @@
 // `workwrk:files-changed` so sidebar drops and moves reflect instantly.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { FileText, Image as ImageIcon, FileArchive, Film, Music, Upload, Loader2, Trash2, ExternalLink, MoveRight } from "lucide-react";
 import { useConfirm } from "@/components/ui/dialog-provider";
 import { MoveFileDialog } from "@/components/files/move-file-dialog";
@@ -35,7 +36,13 @@ function fmtSize(bytes: number): string {
   return `${bytes} B`;
 }
 
-export function SpaceFilesCard({ spaceId, spaceName, canEdit }: { spaceId: string; spaceName: string; canEdit: boolean }) {
+export function SpaceFilesCard({ spaceId, spaceName, canEdit, filesHref }: {
+  spaceId: string;
+  spaceName: string;
+  canEdit: boolean;
+  /** The Space's Files tab, the full drive this card is a glance at. */
+  filesHref?: string;
+}) {
   const { toast } = useOsToast();
   const confirm = useConfirm();
   const [files, setFiles] = useState<FileRow[] | null>(null);
@@ -103,7 +110,12 @@ export function SpaceFilesCard({ spaceId, spaceName, canEdit }: { spaceId: strin
   return (
     <div className="relative">
       <FileDropZone spaceId={spaceId} disabled={!canEdit} label={spaceName} />
-      <div className="mb-2 flex items-center justify-end">
+      <div className="mb-2 flex items-center justify-end gap-3">
+        {filesHref ? (
+          <Link href={filesHref} className="me-auto text-sm font-medium text-brand-deep hover:underline">
+            Open Files
+          </Link>
+        ) : null}
         {canEdit ? (
           <>
             <input ref={inputRef} type="file" multiple className="hidden" onChange={(e) => void uploadFiles(e.target.files)} />

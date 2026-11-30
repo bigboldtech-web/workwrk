@@ -15,7 +15,7 @@
 import { Fragment } from "react";
 import { ViewTabStrip, ViewTab } from "@/components/ui/view-tabs";
 import {
-  Binoculars, Calendar as CalendarIcon, GanttChart, Kanban, LayoutDashboard,
+  Binoculars, Calendar as CalendarIcon, Files, GanttChart, Kanban, LayoutDashboard,
   List as ListIcon, Pin, Scale, Users as UsersIcon, type LucideIcon,
 } from "lucide-react";
 import {
@@ -31,6 +31,7 @@ import { SpaceTabMenu } from "./space-tab-menu";
 const TAB_ICONS: Record<SpaceViewKey, LucideIcon> = {
   overview: LayoutDashboard,
   birdseye: Binoculars,
+  files: Files,
   list: ListIcon,
   board: Kanban,
   team: UsersIcon,

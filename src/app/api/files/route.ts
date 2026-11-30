@@ -16,7 +16,7 @@ import { readableFileRows } from "@/lib/file-access";
 import { nodeCtxFromLevel } from "@/lib/access/node-access";
 import { PlacementConflict, lockParentFolder, resolveCreate } from "@/lib/access/node-placement";
 import { getEffectivePreferences } from "@/lib/preferences";
-import { matchesFilesFilters, matchesFilesView, parseFilesListQuery, sortFiles, type FileCandidate } from "@/lib/files-list";
+import { folderAndBelow, matchesFilesFilters, matchesFilesView, parseFilesListQuery, sortFiles, type FileCandidate } from "@/lib/files-list";
 import { sliceByCursor } from "@/lib/list-query";
 
 /**
@@ -36,6 +36,8 @@ async function gateFiles<T extends { id: string; spaceId: string | null; spaceFo
  * GET /api/files?view=all|starred|recent|spaces&folderId=&q=&type=&uploadedBy=
  *   &from=&to=&sort=name|uploaded|size|type&dir=&cursor=&limit=40
  *   -> { data: FileRow[], total, totalBytes, nextCursor }
+ * With `spaceFolderId=` (a Folder) or `spaceId=&spaceRoot=1` (a Space's top
+ * level) and any list param, the same envelope for that container's Files tab.
  *
  * The /files list page (spec-docs-knowledge section 2). Filters COMPOSE
  * (search inside a folder, starred of one type), the gate runs before the
@@ -48,16 +50,24 @@ async function pagedList(req: NextRequest, session: { user: unknown }, orgId: st
   const userId = getUserId(session as Parameters<typeof getUserId>[0]);
   const accessLevel = (session.user as { accessLevel?: string }).accessLevel ?? "EMPLOYEE";
 
+  // A Folder's or a Space's Files tab reads that container's rows only (and,
+  // for a search, everything under it), never the whole company's files. The
+  // read gate below still decides every row: a container the viewer cannot
+  // open answers an empty list, never a 404 that would confirm it exists.
+  const scope = await containerScope(orgId, q);
   const [rows, prefs] = await Promise.all([
     prisma.fileEntry.findMany({
-      where: { organizationId: orgId },
+      where: { organizationId: orgId, ...scope.where },
       select: { id: true, name: true, mimeType: true, size: true, folderId: true, spaceId: true, spaceFolderId: true, uploadedById: true, starred: true, createdAt: true, updatedAt: true },
     }),
     getEffectivePreferences(userId, orgId),
   ]);
   const gated = await gateFiles(rows, { organizationId: orgId, userId, accessLevel });
   const home = prefs.home as { favoriteFileIds?: string[] };
-  const facts = { favoriteIds: new Set<string>(Array.isArray(home.favoriteFileIds) ? home.favoriteFileIds : []) };
+  const facts = {
+    favoriteIds: new Set<string>(Array.isArray(home.favoriteFileIds) ? home.favoriteFileIds : []),
+    containerFolderIds: scope.folderIds,
+  };
 
   const filtered: FileCandidate[] = gated.filter((f) => matchesFilesView(f, q, facts) && matchesFilesFilters(f, q));
   const sorted = sortFiles(filtered, q.sort, q.dir);
@@ -100,6 +110,29 @@ async function pagedList(req: NextRequest, session: { user: unknown }, orgId: st
     };
   });
   return jsonSuccess({ data, total: sorted.length, totalBytes, nextCursor });
+}
+
+/**
+ * The rows a container's Files tab reads. A Folder browses its own files and
+ * searches its live sub-folders too (archived ones are in Trash, and so are
+ * their files); a Space browses its top level and searches all of it.
+ */
+async function containerScope(
+  orgId: string,
+  q: ReturnType<typeof parseFilesListQuery>,
+): Promise<{ where: Record<string, unknown>; folderIds?: Set<string> }> {
+  const c = q.container;
+  if (!c) return { where: {} };
+  if (c.kind === "space") return { where: q.q ? { spaceId: c.id } : { spaceId: c.id, spaceFolderId: null } };
+  if (!q.q) return { where: { spaceFolderId: c.id } };
+  const root = await prisma.folder.findFirst({ where: { id: c.id, organizationId: orgId }, select: { spaceId: true } });
+  if (!root) return { where: { spaceFolderId: c.id }, folderIds: new Set([c.id]) };
+  const all = await prisma.folder.findMany({
+    where: { organizationId: orgId, spaceId: root.spaceId, archivedAt: null },
+    select: { id: true, parentFolderId: true },
+  });
+  const folderIds = folderAndBelow(c.id, all);
+  return { where: { spaceFolderId: { in: [...folderIds] } }, folderIds };
 }
 
 export async function GET(req: NextRequest) {

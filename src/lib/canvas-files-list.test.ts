@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { matchesCanvasFilters, matchesCanvasView, parseCanvasListQuery, sortCanvases, type CanvasCandidate } from "./canvas-list";
-import { fileTypeBucket, fileTypeLabel, matchesFilesFilters, matchesFilesView, parseFilesListQuery, sortFiles, type FileCandidate } from "./files-list";
+import { fileTypeBucket, fileTypeLabel, folderAndBelow, matchesFilesFilters, matchesFilesView, parseFilesListQuery, sortFiles, type FileCandidate } from "./files-list";
 import { sliceByCursor } from "./list-query";
 
 const NOW = new Date("2026-09-21T12:00:00Z");
@@ -87,6 +87,60 @@ describe("files list", () => {
     expect(sortFiles(rows, "size", "desc").map((r) => r.id)).toEqual(["f3", "f1", "f2"]);
     expect(sortFiles(rows, "type", "asc").map((r) => r.id)).toEqual(["f3", "f2", "f1"]);
     expect(sortFiles(rows, "uploaded", "desc").map((r) => r.id)).toEqual(["f1", "f3", "f2"]);
+  });
+});
+
+describe("a Space container's Files tab", () => {
+  const at = "2026-09-20T10:00:00Z";
+  const row = (id: string, name: string, spaceId: string | null, spaceFolderId: string | null): FileCandidate => ({
+    id, name, mimeType: "application/pdf", size: 10, folderId: null, spaceId, spaceFolderId, uploadedById: "u1", starred: false, createdAt: at, updatedAt: at,
+  });
+  const rows = [
+    row("top", "space top.pdf", "s1", null),
+    row("br", "BR HDFC.pdf", "s1", "fBR"),
+    row("sub", "BR 2025 HDFC.pdf", "s1", "f2025"),
+    row("deep", "BR deep HDFC.pdf", "s1", "fDeep"),
+    row("other", "other HDFC.pdf", "s1", "fOther"),
+    row("drive", "drive HDFC.pdf", null, null),
+    row("s2", "s2 HDFC.pdf", "s2", null),
+  ];
+  const folders = [
+    { id: "fBR", parentFolderId: null },
+    { id: "f2025", parentFolderId: "fBR" },
+    { id: "fDeep", parentFolderId: "f2025" },
+    { id: "fOther", parentFolderId: null },
+  ];
+  const facts = { favoriteIds: new Set<string>(), now: NOW };
+  const ids = (qs: string, folderIds?: Set<string>) => {
+    const q = parseFilesListQuery(new URLSearchParams(qs));
+    return rows.filter((r) => matchesFilesView(r, q, { ...facts, containerFolderIds: folderIds }) && matchesFilesFilters(r, q)).map((r) => r.id);
+  };
+
+  it("parses a Folder, a Space's top level, and nothing without spaceRoot", () => {
+    expect(parseFilesListQuery(new URLSearchParams("spaceFolderId=fBR&view=all")).container).toEqual({ kind: "folder", id: "fBR" });
+    expect(parseFilesListQuery(new URLSearchParams("spaceId=s1&spaceRoot=1&view=all")).container).toEqual({ kind: "space", id: "s1" });
+    expect(parseFilesListQuery(new URLSearchParams("spaceId=s1&view=all")).container).toBeNull();
+    // The legacy array callers pass spaceFolderId alone: they stay unpaged.
+    expect(parseFilesListQuery(new URLSearchParams("spaceFolderId=fBR")).paged).toBe(false);
+    expect(parseFilesListQuery(new URLSearchParams("spaceFolderId=fBR&sort=name")).paged).toBe(true);
+  });
+  it("a Folder browses its own files only; its sub-folders are tiles, not rows", () => {
+    expect(ids("spaceFolderId=fBR&view=all")).toEqual(["br"]);
+  });
+  it("a Folder's search reaches every folder below it and nothing beside it", () => {
+    const reach = folderAndBelow("fBR", folders);
+    expect([...reach].sort()).toEqual(["f2025", "fBR", "fDeep"]);
+    expect(ids("spaceFolderId=fBR&view=all&q=hdfc", reach)).toEqual(["br", "sub", "deep"]);
+    // With no reach loaded, the search stays inside the Folder itself.
+    expect(ids("spaceFolderId=fBR&view=all&q=hdfc")).toEqual(["br"]);
+  });
+  it("a Space browses its top level and searches all of it, never another Space or the drive", () => {
+    expect(ids("spaceId=s1&spaceRoot=1&view=all")).toEqual(["top"]);
+    expect(ids("spaceId=s1&spaceRoot=1&view=all&q=hdfc")).toEqual(["br", "sub", "deep", "other"]);
+  });
+  it("the reach survives a cycle in the stored tree", () => {
+    const loop = [{ id: "a", parentFolderId: "b" }, { id: "b", parentFolderId: "a" }];
+    expect([...folderAndBelow("a", loop)].sort()).toEqual(["a", "b"]);
   });
 });
 
