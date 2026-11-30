@@ -361,6 +361,7 @@ export default async function FolderPage(props: {
             folders={driveFolders}
             canEdit={canEdit}
             initialFileId={sp.file ?? null}
+            tabParam={requestedTab ? null : { name: "tab", value: "files" }}
           />
         </div>
       ) : tab === "birdseye" ? (

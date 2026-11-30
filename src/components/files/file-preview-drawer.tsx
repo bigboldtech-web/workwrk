@@ -178,8 +178,10 @@ export function FilePreviewDrawer({ fileId, initial, onClose, onChanged, canEdit
 
   const location = useMemo(() => {
     if (!file) return null;
-    if (file.spaceFolder) return { label: `${file.space?.name ?? "Space"} › ${file.spaceFolder.name}`, href: `/folders/${file.spaceFolder.id}` };
-    if (file.space) return { label: file.space.name, href: `/spaces/${file.space.slug}` };
+    // A Folder's and a Space's files live on their Files tab (Contents no
+    // longer lists them), with this file's preview open there.
+    if (file.spaceFolder) return { label: `${file.space?.name ?? "Space"} › ${file.spaceFolder.name}`, href: `/folders/${file.spaceFolder.id}?tab=files&file=${encodeURIComponent(file.id)}` };
+    if (file.space) return { label: file.space.name, href: `/spaces/${file.space.slug}?view=files&file=${encodeURIComponent(file.id)}` };
     if (file.folder) return { label: `Files › ${file.folder.name}`, href: `/files?folder=${file.folder.id}` };
     return { label: "Files", href: "/files" };
   }, [file]);

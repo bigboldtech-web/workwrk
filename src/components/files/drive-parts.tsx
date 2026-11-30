@@ -49,7 +49,14 @@ export function SearchField({ value, onChange, placeholder, className }: {
         type="search"
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Escape" && draft) { e.preventDefault(); e.stopPropagation(); setDraft(""); onChange(""); } }}
+        onKeyDown={(e) => {
+          // Esc clears the box; only a committed search is reported cleared,
+          // so the Library never pushes a second, identical address.
+          if (e.key !== "Escape" || !draft) return;
+          e.preventDefault(); e.stopPropagation();
+          setDraft("");
+          if (value !== "") onChange("");
+        }}
         placeholder={placeholder}
         aria-label={placeholder}
         className={cn("h-9 w-[200px] max-md:w-36 rounded-md border border-line-strong bg-raised ps-8 pe-2 text-base text-ink placeholder:text-ink-3 focus:outline-none focus-visible:border-brand", className)}

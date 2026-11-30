@@ -25,7 +25,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FolderInput, FolderPlus, LayoutGrid, Rows3, Star, Trash2, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, FolderInput, FolderPlus, LayoutGrid, Rows3, Star, Trash2, Upload, X } from "lucide-react";
 import { OsToolbar } from "@/components/layout/os/page-header";
 import { OsEmptyView } from "@/components/layout/os/empty-view";
 import { useOsShell } from "@/components/layout/os/shell-context";
@@ -99,12 +99,19 @@ function syncFileParam(id: string | null) {
   } catch { /* the address is a convenience; the drawer is the state */ }
 }
 
-export function SpaceDrive({ scope, folders, canEdit, initialFileId = null }: {
+export function SpaceDrive({ scope, folders, canEdit, initialFileId = null, tabParam = null }: {
   scope: DriveScope;
   folders: DriveFolder[];
   /** Can edit on this container: upload, new folder, rename, move, trash. */
   canEdit: boolean;
   initialFileId?: string | null;
+  /**
+   * The address parameter that names this tab, written in on mount when the
+   * page chose the tab without one (a Folder of files only opens here bare).
+   * Without it a refresh after New folder would re-decide the bare address
+   * and land on Contents, unmounting the drive mid-upload.
+   */
+  tabParam?: { name: string; value: string } | null;
 }) {
   const router = useRouter();
   const { rowVersion, prefs, patchPrefs } = useOsShell();
@@ -113,6 +120,15 @@ export function SpaceDrive({ scope, folders, canEdit, initialFileId = null }: {
   const confirm = useConfirm();
   const fmt = useFormat();
   const viewType = readFilesViewType(prefs.home);
+  useEffect(() => {
+    if (!tabParam) return;
+    try {
+      const u = new URL(window.location.href);
+      if (u.searchParams.get(tabParam.name) === tabParam.value) return;
+      u.searchParams.set(tabParam.name, tabParam.value);
+      window.history.replaceState(null, "", `${u.pathname}${u.search}${u.hash}`);
+    } catch { /* the address is a convenience */ }
+  }, [tabParam]);
 
   /* ── query ── */
   const [q, setQ] = useState("");
@@ -143,8 +159,13 @@ export function SpaceDrive({ scope, folders, canEdit, initialFileId = null }: {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Only the newest request may paint: a slow Space-wide search must never
+  // land over the browse that replaced it.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = (loadSeq.current += 1);
     const r = await apiFetch<ListResponse>(`/api/files?${queryString}`, { cache: "no-store" });
+    if (seq !== loadSeq.current) return;
     if (!r.ok) { setLoadError(true); return; }
     setLoadError(false);
     setRows(r.data.data); setTotal(r.data.total); setTotalBytes(r.data.totalBytes); setNextCursor(r.data.nextCursor);
@@ -180,6 +201,8 @@ export function SpaceDrive({ scope, folders, canEdit, initialFileId = null }: {
   const [dragOver, setDragOver] = useState(false);
   const dragDepth = useRef(0);
   const place = useMemo(() => (scope.kind === "folder" ? { spaceFolderId: scope.id } : { spaceId: scope.id }), [scope.kind, scope.id]);
+  // The toast's Retry outlives this render; it reaches the current runner.
+  const runJobRef = useRef<((job: UploadJob) => Promise<void>) | null>(null);
   const runJob = useCallback(async (job: UploadJob) => {
     setJobs((prev) => prev.map((j) => (j.key === job.key ? { ...j, status: "uploading", error: undefined } : j)));
     try {
@@ -201,8 +224,12 @@ export function SpaceDrive({ scope, folders, canEdit, initialFileId = null }: {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Upload failed";
       setJobs((prev) => prev.map((j) => (j.key === job.key ? { ...j, status: "failed", error: msg } : j)));
+      // Said out loud too: the strip goes with the tab if the person moves on
+      // mid-batch, and a failed file must never be lost quietly.
+      toast(`${job.name}: ${msg}`, { tone: "danger", action: { label: "Retry", onClick: () => void runJobRef.current?.(job).then(() => dispatchFilesChanged()) } });
     }
-  }, [place]);
+  }, [place, toast]);
+  useEffect(() => { runJobRef.current = runJob; }, [runJob]);
   const uploadFiles = useCallback(async (list: FileList | File[]) => {
     const files = Array.from(list);
     if (files.length === 0) return;
@@ -218,6 +245,7 @@ export function SpaceDrive({ scope, folders, canEdit, initialFileId = null }: {
     return () => clearTimeout(t);
   }, [jobs]);
   const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
+  const viewerHinted = useRef(false);
 
   /* ── new folder ── */
   const [newFolderOpen, setNewFolderOpen] = useState(false);
@@ -231,8 +259,13 @@ export function SpaceDrive({ scope, folders, canEdit, initialFileId = null }: {
     window.dispatchEvent(new CustomEvent("workwrk:favs-changed"));
   }, [toast]);
   const menu = useFileRowMenu();
-  const toTarget = (f: FileRow): FileMenuTarget => ({ id: f.id, name: f.name, mimeType: f.mimeType, folderId: f.folderId, favorite: f.favorite, summary: f.summary, canEdit });
+  // Can edit is this container's. A search also finds files in the folders
+  // below, where the viewer's role may differ, so those rows offer reading
+  // only here; their own Files tab offers the rest.
+  const editsRow = useCallback((f: FileRow) => canEdit && (scope.kind === "folder" ? f.spaceFolderId === scope.id : !f.spaceFolderId), [canEdit, scope.kind, scope.id]);
+  const toTarget = (f: FileRow): FileMenuTarget => ({ id: f.id, name: f.name, mimeType: f.mimeType, folderId: f.folderId, favorite: f.favorite, summary: f.summary, canEdit: editsRow(f) });
   const selectedRows = useMemo(() => (rows ?? []).filter((r) => selected.has(r.id)), [rows, selected]);
+  const selectionEditable = selectedRows.length > 0 && selectedRows.every(editsRow);
   const [bulkMove, setBulkMove] = useState<FileRow | null>(null);
   async function bulkFavorite() {
     const ids = [...selected];
@@ -262,9 +295,10 @@ export function SpaceDrive({ scope, folders, canEdit, initialFileId = null }: {
   const searching = !!q;
   const items = useMemo<RowItem[] | null>(() => {
     if (rows === null) return null;
-    const folderRows: RowItem[] = searching ? [] : folders.map((f) => ({ kind: "folder" as const, folder: f }));
+    // Sub-folders lead the first page only, and never a search's matches.
+    const folderRows: RowItem[] = searching || cursor ? [] : folders.map((f) => ({ kind: "folder" as const, folder: f }));
     return [...folderRows, ...rows.map((f) => ({ kind: "file" as const, file: f }))];
-  }, [rows, folders, searching]);
+  }, [rows, folders, searching, cursor]);
   const nothingHere = rows !== null && rows.length === 0 && folders.length === 0 && !searching && !cursor;
   const placeLabel = scope.name;
   const locationOf = (f: FileRow): { label: string; href: string | null } => {
@@ -331,7 +365,16 @@ export function SpaceDrive({ scope, folders, canEdit, initialFileId = null }: {
   return (
     <div
       className="relative flex min-h-0 flex-1 flex-col"
-      onDragEnter={(e) => { if (!hasFiles(e)) return; e.preventDefault(); if (!canEdit) return; dragDepth.current += 1; setDragOver(true); }}
+      onDragEnter={(e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        if (!canEdit) {
+          // The cursor says no; say why, once per visit (drop never fires here).
+          if (!viewerHinted.current) { viewerHinted.current = true; toast(`You can view ${placeLabel}, so you can't add files to it`); }
+          return;
+        }
+        dragDepth.current += 1; setDragOver(true);
+      }}
       onDragOver={(e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = canEdit ? "copy" : "none"; }}
       onDragLeave={() => { if (!canEdit) return; dragDepth.current = Math.max(0, dragDepth.current - 1); if (dragDepth.current === 0) setDragOver(false); }}
       onDrop={(e) => {
@@ -340,7 +383,7 @@ export function SpaceDrive({ scope, folders, canEdit, initialFileId = null }: {
         // the browser leave the app to open it.
         e.preventDefault();
         dragDepth.current = 0; setDragOver(false);
-        if (!canEdit) { toast(`You can view ${placeLabel}, so you can't add files to it`); return; }
+        if (!canEdit) return;
         if (e.dataTransfer.files.length > 0) void uploadFiles(e.dataTransfer.files);
       }}
     >
@@ -354,6 +397,17 @@ export function SpaceDrive({ scope, folders, canEdit, initialFileId = null }: {
           menuLabel: "Sort files",
           onChange: (v) => changeSort(v as FilesSort),
         }}
+        left={(
+          <button
+            type="button"
+            onClick={() => { setDir((d) => (d === "asc" ? "desc" : "asc")); setCursor(null); setCursorStack([]); }}
+            aria-label={dir === "asc" ? "Ascending, switch to descending" : "Descending, switch to ascending"}
+            title={dir === "asc" ? "Ascending" : "Descending"}
+            className="-ms-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-hover hover:text-ink"
+          >
+            {dir === "asc" ? <ArrowUp className="h-4 w-4" strokeWidth={1.5} aria-hidden /> : <ArrowDown className="h-4 w-4" strokeWidth={1.5} aria-hidden />}
+          </button>
+        )}
         switcher={{
           value: viewType,
           options: [{ key: "list", label: "List", icon: Rows3 }, { key: "grid", label: "Grid", icon: LayoutGrid }],
@@ -451,12 +505,12 @@ export function SpaceDrive({ scope, folders, canEdit, initialFileId = null }: {
                 ? (it.folder.menu ?? null)
                 : <RowMenuTrigger onOpen={(ref) => menu.openFileFrom(ref, toTarget(it.file))} open={menu.state?.kind === "file" && menu.state.file.id === it.file.id} label="File actions" />}
               empty={emptyNode}
-              footer={{ total, noun: "files", from: fromN, to: toN, onPrev: goPrev, onNext: goNext, extra: totalBytes > 0 ? `· ${fmt.bytes(totalBytes)}` : undefined }}
+              footer={{ total, noun: "files", from: fromN, to: toN, onPrev: goPrev, onNext: goNext, hidePaging: !goPrev && !goNext, extra: totalBytes > 0 ? `· ${fmt.bytes(totalBytes)}` : undefined }}
               bulkActions={
                 <>
-                  {canEdit ? <BulkAction icon={FolderInput} label="Move to…" onClick={() => { const first = selectedRows[0]; if (first) setBulkMove(first); }} /> : null}
+                  {selectionEditable ? <BulkAction icon={FolderInput} label="Move to…" onClick={() => { const first = selectedRows[0]; if (first) setBulkMove(first); }} /> : null}
                   <BulkAction icon={Star} label="Add to favorites" onClick={() => void bulkFavorite()} />
-                  {canEdit ? <BulkAction icon={Trash2} label="Move to Trash" destructive onClick={() => void bulkTrash()} /> : null}
+                  {selectionEditable ? <BulkAction icon={Trash2} label="Move to Trash" destructive onClick={() => void bulkTrash()} /> : null}
                 </>
               }
             />
@@ -465,7 +519,7 @@ export function SpaceDrive({ scope, folders, canEdit, initialFileId = null }: {
       </div>
 
       <FileRowMenuHost menu={menu} onChanged={() => void load()} onPreview={(f) => openPreview(f.id)} />
-      {previewId ? <FilePreviewDrawer key={previewId} fileId={previewId} initial={previewRow} onClose={closePreview} onChanged={() => void load()} canEdit={canEdit} /> : null}
+      {previewId ? <FilePreviewDrawer key={previewId} fileId={previewId} initial={previewRow} onClose={closePreview} onChanged={() => void load()} canEdit={previewRow ? editsRow(previewRow) : canEdit && !searching} /> : null}
       {bulkMove ? (
         <BulkMoveDialog file={bulkMove} count={selected.size} onClose={() => setBulkMove(null)} onMove={(t) => { setBulkMove(null); void bulkMoveTo(t); }} />
       ) : null}
