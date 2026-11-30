@@ -8,6 +8,7 @@
 
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { SpaceFilesCard } from "@/components/spaces/space-files-card";
+import { SpaceDrive, type DriveFolder } from "@/components/files/space-drive";
 import { SpaceBookmarks, type SpaceBookmark } from "@/components/spaces/space-bookmarks";
 import { AskSidekickButton } from "@/components/layout/os/ask-sidekick-button";
 import { ContainerMenuTrigger } from "@/components/layout/os/container-menu";
@@ -166,7 +167,7 @@ interface ListUrlOpts {
 
 export default async function SpacePage(props: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ view?: string; focus?: string; month?: string; sort?: string; status?: string; owner?: string; groupBy?: string; due?: string }>;
+  searchParams: Promise<{ view?: string; focus?: string; file?: string; month?: string; sort?: string; status?: string; owner?: string; groupBy?: string; due?: string }>;
 }) {
   const { slug } = await props.params;
   const sp = await props.searchParams;
@@ -379,6 +380,39 @@ export default async function SpacePage(props: {
           overviewHref={spaceTabHref(space.slug, "birdseye", defaultSpaceView(pinnedView, hiddenViews))}
           initialFocusId={sp.focus ?? null}
           canCreateList={spaceCanCreate}
+        />
+      </div>
+    );
+  }
+
+  // Files is the Space's drive (founder 2026-11-30, "like Google Drive"): its
+  // top-level Folders, each opening its own Files tab, then the files at its
+  // top level. It loads its own data from the client, like Bird's eye.
+  if (view === "files") {
+    const driveFolders: DriveFolder[] = visibleFolders.map((f) => {
+      const opens = !f.path && !!f.role && !!f.visibility;
+      return {
+        id: f.id, name: f.name, icon: f.icon, color: f.color, path: !opens,
+        menu: opens ? (
+          <ContainerMenuTrigger
+            container={{
+              kind: "folder", id: f.id, name: f.name, icon: f.icon, color: f.color,
+              visibility: f.visibility!,
+              spaceId: space.id, spaceSlug: space.slug, spaceName: space.name,
+            }}
+            role={f.role!}
+          />
+        ) : undefined,
+      };
+    });
+    return (
+      <div className="flex h-full min-h-0 flex-col bg-app">
+        {header}
+        <SpaceDrive
+          scope={{ kind: "space", id: space.id, slug: space.slug, name: space.name }}
+          folders={driveFolders}
+          canEdit={spaceCanEdit}
+          initialFileId={sp.file ?? null}
         />
       </div>
     );
@@ -945,7 +979,12 @@ export default async function SpacePage(props: {
                 ),
                 resources: (
                   <OverviewCard title="Resources">
-                    <SpaceFilesCard spaceId={space.id} spaceName={space.name} canEdit={spaceCanEdit} />
+                    <SpaceFilesCard
+                      spaceId={space.id}
+                      spaceName={space.name}
+                      canEdit={spaceCanEdit}
+                      filesHref={spaceTabHref(space.slug, "files", defaultSpaceView(pinnedView, hiddenViews))}
+                    />
                   </OverviewCard>
                 ),
                 workload: (

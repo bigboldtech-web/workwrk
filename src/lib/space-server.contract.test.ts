@@ -213,6 +213,15 @@ describe("every Space List listing goes through the one predicate", () => {
       expect({ later, after: page.indexOf(later) > birdseye }).toEqual({ later, after: true });
     }
   });
+
+  it("returns Files (the Space's drive) before any other tab's query runs too", () => {
+    const page = code("src/app/(dashboard)/spaces/[slug]/page.tsx");
+    const files = page.indexOf('if (view === "files")');
+    expect(files).toBeGreaterThan(-1);
+    for (const later of ["prisma.doc.findMany", "prisma.item.findMany", "prisma.item.groupBy", "getEffectivePreferences("]) {
+      expect({ later, after: page.indexOf(later) > files }).toEqual({ later, after: true });
+    }
+  });
 });
 
 describe("the Space pin's Unpin names the view it unpins", () => {

@@ -19,15 +19,18 @@
 //     that List does not have;
 //   * an Owner column with an owner in it (audit Medium #11).
 //
-// The tabs are `?tab=contents|tasks|birdseye`. The old `?view=overview|list`
+// The tabs are `?tab=contents|tasks|birdseye|files`. The old `?view=overview|list`
 // still resolves (it is one release of back-compat, not a redirect chain), so
 // a bookmark and a Favorites link both land where they always did. Bird's eye
 // is the Space's own view cut to this Folder: its Lists and its sub-folders',
 // side by side (GET /api/folders/[id]/birdseye), `&focus=<listId>` for Focus.
+// Files is the Folder's drive (SpaceDrive, founder 2026-11-30: "like Google
+// Drive", beside Bird's eye), `&file=<id>` for the preview. The bare address
+// opens Contents, or Files when the Folder holds files and nothing else (a
+// folder of board resolutions should open on them, not on an empty table).
 
 import { notFound, redirect } from "next/navigation";
-import { FolderFilesCard } from "@/components/spaces/folder-files-card";
-import { FileDropZone } from "@/components/files/file-drop-zone";
+import { SpaceDrive, type DriveFolder } from "@/components/files/space-drive";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -57,18 +60,24 @@ import { linkedTreeCountGroups } from "@/lib/list-links-server";
 
 export const dynamic = "force-dynamic";
 
-type FolderTab = "contents" | "tasks" | "birdseye";
+type FolderTab = "contents" | "tasks" | "birdseye" | "files";
 
 export default async function FolderPage(props: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string; view?: string; focus?: string }>;
+  searchParams: Promise<{ tab?: string; view?: string; focus?: string; file?: string }>;
 }) {
   const { id } = await props.params;
   const sp = await props.searchParams;
   // `?view=list` was the Tasks tab and `?view=overview` was Contents. Both keep
-  // working for one release rather than 404ing a bookmark.
-  const tab: FolderTab =
-    sp.tab === "birdseye" ? "birdseye" : sp.tab === "tasks" || sp.view === "list" ? "tasks" : "contents";
+  // working for one release rather than 404ing a bookmark. No tab at all is
+  // decided below, once the page knows what the Folder holds.
+  const requestedTab: FolderTab | null =
+    sp.tab === "birdseye" ? "birdseye"
+      : sp.tab === "files" ? "files"
+        : sp.tab === "tasks" || sp.view === "list" ? "tasks"
+          : sp.tab === "contents" || sp.view === "overview" ? "contents"
+            : null;
+  let tab: FolderTab = requestedTab ?? "contents";
 
   const session = await getServerSession(authOptions);
   if (!session?.user) redirect("/login");
@@ -176,9 +185,9 @@ export default async function FolderPage(props: {
   const fallbackStatuses: StatusOption[] = getBoardStatuses(null);
 
   const [statusCounts, docs, canvases, ownerRows, listItems] = await Promise.all([
-    // Bird's eye loads its own data from the client; the per-List counts are
-    // the Contents tab's.
-    boardIds.length && tab !== "birdseye"
+    // Bird's eye and Files load their own data from the client; the per-List
+    // counts are the Contents tab's.
+    boardIds.length && tab !== "birdseye" && tab !== "files"
       ? prisma.item.groupBy({
           by: ["boardId", "status"],
           where: { boardId: { in: boardIds }, archivedAt: null },
@@ -237,6 +246,17 @@ export default async function FolderPage(props: {
       : Promise.resolve([] as never[]),
   ]);
 
+  const rowCount = visibleChildFolders.length + directBoards.length + docs.length + canvases.length;
+  // The bare address on a Folder that holds files and nothing else opens
+  // Files. Anything on the Contents shelf (a List, a sub-folder, a doc, a
+  // canvas) keeps Contents first. The viewer holds Can view here, which reads
+  // every file in this Folder (src/lib/file-access.ts), so the count names
+  // nothing they could not open.
+  if (!requestedTab && rowCount === 0) {
+    const fileCount = await prisma.fileEntry.count({ where: { organizationId: u.organizationId, spaceFolderId: folder.id } });
+    if (fileCount > 0) tab = "files";
+  }
+
   const ownerById = new Map(
     ownerRows.map((o) => [o.id, `${o.firstName ?? ""} ${o.lastName ?? ""}`.trim() || "Unknown"]),
   );
@@ -245,7 +265,7 @@ export default async function FolderPage(props: {
   // open by their HOME status set. Data only; nothing on the page changes
   // until a task is actually shared into one of these Lists.
   // Grouped in Postgres, so the count is exact however many tasks are shared.
-  const linkRows = tab === "birdseye" ? [] : await linkedTreeCountGroups(boardIds, { organizationId: u.organizationId });
+  const linkRows = tab === "birdseye" || tab === "files" ? [] : await linkedTreeCountGroups(boardIds, { organizationId: u.organizationId });
   const homeStatuses = new Map(boards.map((b) => [b.id, getBoardStatuses(b)] as const));
   const otherHomes = [...new Set(linkRows.map((r) => r.homeBoardId))].filter((h) => !homeStatuses.has(h));
   if (otherHomes.length) {
@@ -268,7 +288,26 @@ export default async function FolderPage(props: {
   const backLabel = nearest?.label ?? "Work";
   const isRestricted = folder.visibility === "PRIVATE";
 
-  const rowCount = visibleChildFolders.length + directBoards.length + docs.length + canvases.length;
+  // The Files tab's sub-folder tiles: the ones the viewer can open (with
+  // their own "...") or only passes through (named, opening the path view).
+  const driveFolders: DriveFolder[] = tab === "files"
+    ? visibleChildFolders.map((f) => {
+        const role = toContainerRole(childRole(f.id));
+        return {
+          id: f.id, name: f.name, icon: f.icon, color: f.color, path: !role,
+          menu: role ? (
+            <ContainerMenuTrigger
+              container={{
+                kind: "folder", id: f.id, name: f.name, icon: f.icon, color: f.color,
+                visibility: f.visibility as "PRIVATE" | "WORKSPACE" | "ORG",
+                spaceId: space.id, spaceSlug: space.slug, spaceName: space.name,
+              }}
+              role={role}
+            />
+          ) : undefined,
+        };
+      })
+    : [];
 
   return (
     <div className="flex flex-col h-full bg-app">
@@ -315,7 +354,16 @@ export default async function FolderPage(props: {
 
       <FolderTabs tab={tab} folderId={folder.id} taskCount={boardIds.length} />
 
-      {tab === "birdseye" ? (
+      {tab === "files" ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <SpaceDrive
+            scope={{ kind: "folder", id: folder.id, spaceId: folder.spaceId, name: folder.name }}
+            folders={driveFolders}
+            canEdit={canEdit}
+            initialFileId={sp.file ?? null}
+          />
+        </div>
+      ) : tab === "birdseye" ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <SpaceBirdseye
             scope={{ kind: "folder", id: folder.id, spaceId: folder.spaceId }}
@@ -469,14 +517,6 @@ export default async function FolderPage(props: {
                 ) : null}
               </section>
 
-              {/* Files, with the drop zone INSIDE the card. It used to sit above
-                  the whole page on every tab (audit section 3, the oddity). */}
-              <section className="space-y-3">
-                {canEdit ? (
-                  <FileDropZone spaceFolderId={folder.id} disabled={false} label={`"${folder.name}"`} />
-                ) : null}
-                <FolderFilesCard folderId={folder.id} canEdit={canEdit} />
-              </section>
             </div>
           )}
         </div>

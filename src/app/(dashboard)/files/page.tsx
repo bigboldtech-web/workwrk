@@ -28,7 +28,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Archive, Clock, Code2, File as FileIcon, FileText, Film, Folder, FolderPlus, HardDrive, Image as ImageIcon, Layers, LayoutGrid, Music, Rows3, Search, SlidersHorizontal, Sparkles, Star, Trash2, Upload, X, FolderInput,
+  Clock, Folder, FolderPlus, HardDrive, Layers, LayoutGrid, Rows3, SlidersHorizontal, Sparkles, Star, Trash2, Upload, X, FolderInput,
 } from "lucide-react";
 import { Breadcrumb } from "@/components/layout/os/top-bar/breadcrumb";
 import { OsPageHeader } from "@/components/layout/os/page-header";
@@ -41,14 +41,14 @@ import { ViewTab } from "@/components/ui/view-tabs";
 import { FilterGroup, FilterPanel, FilterRow } from "@/components/ui/filter-panel";
 import { Picker } from "@/components/ui/picker";
 import { MenuItem } from "@/components/ui/menu";
-import { BulkAction, RowMoreButton, TableCard, type TableColumn } from "@/components/ui/table-card";
+import { BulkAction, TableCard, type TableColumn } from "@/components/ui/table-card";
 import { SplitPrimary } from "@/components/ui/split-primary";
 import { EntityTile } from "@/components/ui/entity-tile";
 import { PersonAvatar, type PersonRef } from "@/components/board-view/assignee-picker";
 import { PersonFilterPick } from "@/components/people/person-filter-pick";
 import { FileRowMenuHost, useFileRowMenu, dispatchFilesChanged, isSummarizable, type FileMenuTarget } from "@/components/files/file-row-menu";
 import { FilePreviewDrawer, type PreviewFile } from "@/components/files/file-preview-drawer";
-import { MoveFileDialog } from "@/components/files/move-file-dialog";
+import { BulkMoveDialog, RowMenuTrigger, SearchField, fileGlyph as glyphFor } from "@/components/files/drive-parts";
 import { apiFetch } from "@/lib/api-fetch";
 import { useFormat } from "@/lib/format/use-date-prefs";
 import { FILES_COLUMNS, readFilesColumns, readFilesViewType, type FilesColumnKey } from "@/lib/docs-prefs";
@@ -81,18 +81,6 @@ const PAGE_SIZES = [40, 100];
 const isView = (v: string | null): v is FilesView => !!v && v in VIEW_LABEL;
 const isSort = (v: string | null): v is FilesSort => !!v && SORTS.some((s) => s.key === v);
 const personName = (p: PersonRef | null | undefined) => (p ? `${p.firstName ?? ""} ${p.lastName ?? ""}`.trim() || p.email || "" : "");
-
-function glyphFor(mime: string) {
-  switch (fileTypeBucket(mime)) {
-    case "images": return ImageIcon;
-    case "video": return Film;
-    case "audio": return Music;
-    case "archives": return Archive;
-    case "documents": return mime.includes("json") ? Code2 : FileText;
-    case "pdfs": return FileText;
-    default: return FileIcon;
-  }
-}
 
 let jobSeq = 0;
 
@@ -610,52 +598,4 @@ function GridView({ items, highlight, onOpenFolder, onOpenFile, onFav, menu, toT
       </div>
     </>
   );
-}
-
-/** The bulk Move to… reuses MoveFileDialog for the destination and applies it to the selection. */
-function BulkMoveDialog({ file, count, onClose, onMove }: { file: FileRow; count: number; onClose: () => void; onMove: (t: { folderId?: string | null; spaceFolderId?: string | null; spaceId?: string | null }) => void }) {
-  // MoveFileDialog moves one file itself; for the selection the first file's
-  // move is observed and the same destination is replayed on the rest.
-  const [applied, setApplied] = useState(false);
-  return (
-    <MoveFileDialog
-      fileId={file.id}
-      fileName={count > 1 ? `${count} files` : file.name}
-      currentFolderId={file.folderId}
-      onClose={onClose}
-      onMoved={() => {
-        if (applied) return;
-        setApplied(true);
-        void (async () => {
-          const r = await apiFetch<{ data?: FileRow } | FileRow>(`/api/files/${file.id}`, { cache: "no-store" });
-          if (!r.ok) return;
-          const row = ("data" in r.data && r.data.data ? r.data.data : r.data) as FileRow;
-          onMove(row.spaceFolderId ? { spaceFolderId: row.spaceFolderId, folderId: null } : row.spaceId ? { spaceId: row.spaceId, spaceFolderId: null, folderId: null } : { folderId: row.folderId ?? null, spaceId: null, spaceFolderId: null });
-        })();
-      }}
-    />
-  );
-}
-
-function SearchField({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
-  const [draft, setDraft] = useState(value);
-  // Adopt a new URL value during render (the Picker pattern), never in an effect.
-  const [seen, setSeen] = useState(value);
-  if (seen !== value) { setSeen(value); setDraft(value); }
-  useEffect(() => {
-    if (draft === value) return;
-    const t = setTimeout(() => onChange(draft.trim()), 350);
-    return () => clearTimeout(t);
-  }, [draft, value, onChange]);
-  return (
-    <label className="relative block">
-      <Search className="pointer-events-none absolute start-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" strokeWidth={1.5} aria-hidden />
-      <input type="search" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={placeholder} aria-label={placeholder} className="h-9 w-[200px] max-md:w-36 rounded-md border border-line-strong bg-raised ps-8 pe-2 text-base text-ink placeholder:text-ink-3 focus:outline-none focus-visible:border-brand" />
-    </label>
-  );
-}
-
-function RowMenuTrigger({ onOpen, open, label }: { onOpen: (ref: React.RefObject<HTMLButtonElement | null>) => void; open?: boolean; label: string }) {
-  const ref = useRef<HTMLButtonElement>(null);
-  return <RowMoreButton buttonRef={ref} open={open} onClick={() => onOpen(ref)} label={label} />;
 }

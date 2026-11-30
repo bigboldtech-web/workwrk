@@ -10,7 +10,8 @@
 //   rows     Type · Size · Uploaded by · Uploaded · Location · Favorites
 //   then     AI summary (the summary, or a Summarize ghost when AI is on),
 //            "Used in" (entity links: tasks, docs, canvases that embed it)
-//   footer   Download (secondary) · Move to… · Move to Trash (destructive ghost)
+//   footer   Download (secondary) · Move to… · Move to Trash (destructive ghost);
+//            the last two only with Can edit where the file sits (`canEdit`)
 //
 // Close (the header ✕, Esc through the LayerStack, the browser Back) removes
 // `?file=` and keeps the folder. The drawer carries the page's URL so Copy
@@ -85,12 +86,18 @@ function sourceHref(l: Link): { label: string; href: string | null } {
   }
 }
 
-export function FilePreviewDrawer({ fileId, initial, onClose, onChanged }: {
+export function FilePreviewDrawer({ fileId, initial, onClose, onChanged, canEdit = true }: {
   fileId: string;
   /** The row the list already holds, so the header paints before the fetch lands. */
   initial?: PreviewFile | null;
   onClose: () => void;
   onChanged?: () => void;
+  /**
+   * Can edit where the file sits (a Folder's Files tab knows). False hides
+   * Move to… and Move to Trash, which the server refuses a reader anyway.
+   * Absent = true, the Library's default.
+   */
+  canEdit?: boolean;
 }) {
   const router = useRouter();
   const { map: sectionLink } = useObjectHref();
@@ -201,9 +208,9 @@ export function FilePreviewDrawer({ fileId, initial, onClose, onChanged }: {
         footer={file ? (
           <div className="flex h-11 items-center gap-1 px-3">
             <button type="button" onClick={() => void downloadFile(file.id, toast)} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 text-sm font-medium text-ink hover:bg-hover"><Download className="h-4 w-4" strokeWidth={1.5} aria-hidden />Download</button>
-            <button type="button" onClick={() => setMoveOpen(true)} className={ghost}><FolderInput className="h-4 w-4" strokeWidth={1.5} aria-hidden />Move to…</button>
+            {canEdit ? <button type="button" onClick={() => setMoveOpen(true)} className={ghost}><FolderInput className="h-4 w-4" strokeWidth={1.5} aria-hidden />Move to…</button> : null}
             <span className="flex-1" />
-            <button type="button" onClick={() => void trash()} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-danger-text hover:bg-danger-bg"><Trash2 className="h-4 w-4" strokeWidth={1.5} aria-hidden />Move to Trash</button>
+            {canEdit ? <button type="button" onClick={() => void trash()} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-danger-text hover:bg-danger-bg"><Trash2 className="h-4 w-4" strokeWidth={1.5} aria-hidden />Move to Trash</button> : null}
           </div>
         ) : undefined}
       >

@@ -4,6 +4,14 @@
 import { parseDir, parseLimit, pick, textCompare, timeOf, wantsPaged } from "./list-query";
 
 export type FilesView = "all" | "starred" | "recent" | "spaces";
+
+/**
+ * A Space container's own drive (the Files tab of a Folder or a Space):
+ * `?spaceFolderId=` is a Space folder, `?spaceId=&spaceRoot=1` is a Space's
+ * top level (the files tagged to it with no folder). A search inside one
+ * spans everything under it: a Folder's sub-folders, a Space's every folder.
+ */
+export type FilesContainer = { kind: "folder"; id: string } | { kind: "space"; id: string };
 export type FilesSort = "name" | "uploaded" | "size" | "type";
 export type FileTypeBucket = "images" | "documents" | "pdfs" | "video" | "audio" | "archives" | "other";
 
@@ -21,6 +29,8 @@ export interface FilesListQuery {
   view: FilesView;
   /** The drive folder ("root" when absent) for the All view. */
   folderId: string | null;
+  /** A Space folder's or a Space's own files instead of the drive (the Files tab). */
+  container: FilesContainer | null;
   q: string;
   type: FileTypeBucket | null;
   uploadedBy: string | null;
@@ -42,9 +52,14 @@ export function parseFilesListQuery(sp: URLSearchParams): FilesListQuery {
   const sort = pick(sp.get("sort"), SORTS, "uploaded");
   const folderRaw = sp.get("folderId");
   const typeRaw = sp.get("type");
+  const spaceFolderId = sp.get("spaceFolderId")?.trim() || null;
+  const spaceId = sp.get("spaceId")?.trim() || null;
   return {
     view: pick(sp.get("view"), VIEWS, sp.get("starred") === "true" ? "starred" : "all"),
     folderId: folderRaw === null || folderRaw === "root" || folderRaw === "" ? null : folderRaw,
+    container: spaceFolderId
+      ? { kind: "folder", id: spaceFolderId }
+      : spaceId && sp.get("spaceRoot") === "1" ? { kind: "space", id: spaceId } : null,
     q: (sp.get("q") ?? "").trim().toLowerCase(),
     type: (TYPES as string[]).includes(typeRaw ?? "") ? (typeRaw as FileTypeBucket) : null,
     uploadedBy: sp.get("uploadedBy")?.trim() || null,
@@ -111,7 +126,17 @@ export function lastTouched(row: FileCandidate): number {
  *   recent    added or changed in the last 30 days, anywhere
  *   spaces    files anchored inside a Space (folder or root), which the drive tree does not hold
  */
-export function matchesFilesView(row: FileCandidate, q: FilesListQuery, facts: { favoriteIds: ReadonlySet<string>; now?: Date }): boolean {
+export function matchesFilesView(
+  row: FileCandidate,
+  q: FilesListQuery,
+  facts: {
+    favoriteIds: ReadonlySet<string>;
+    now?: Date;
+    /** A Folder container's own id and every live sub-folder id below it (its search reach). */
+    containerFolderIds?: ReadonlySet<string>;
+  },
+): boolean {
+  if (q.container) return inContainer(row, q.container, !!q.q, facts.containerFolderIds);
   switch (q.view) {
     case "starred":
       return facts.favoriteIds.has(row.id) || row.starred;
@@ -125,6 +150,43 @@ export function matchesFilesView(row: FileCandidate, q: FilesListQuery, facts: {
       if (q.q) return true;
       return (row.folderId ?? null) === q.folderId;
   }
+}
+
+/**
+ * A Space container's files. Browsing shows the container's own files only
+ * (its sub-folders are folder tiles, as in a drive); a search reaches every
+ * file under it. A Folder's search reach is the id set the caller loaded,
+ * the Folder alone when none was given.
+ */
+function inContainer(row: FileCandidate, c: FilesContainer, searching: boolean, folderIds: ReadonlySet<string> | undefined): boolean {
+  if (c.kind === "folder") {
+    if (!row.spaceFolderId) return false;
+    if (searching && folderIds) return folderIds.has(row.spaceFolderId);
+    return row.spaceFolderId === c.id;
+  }
+  if (row.spaceId !== c.id) return false;
+  return searching || !row.spaceFolderId;
+}
+
+/** The ids a Folder's search reaches: the Folder and every live folder below it, from (id, parent) pairs. */
+export function folderAndBelow(rootId: string, folders: ReadonlyArray<{ id: string; parentFolderId: string | null }>): Set<string> {
+  const kids = new Map<string, string[]>();
+  for (const f of folders) {
+    if (!f.parentFolderId) continue;
+    const list = kids.get(f.parentFolderId) ?? [];
+    list.push(f.id);
+    kids.set(f.parentFolderId, list);
+  }
+  const out = new Set<string>([rootId]);
+  const queue = [rootId];
+  while (queue.length) {
+    for (const k of kids.get(queue.shift()!) ?? []) {
+      if (out.has(k)) continue;
+      out.add(k);
+      queue.push(k);
+    }
+  }
+  return out;
 }
 
 export function matchesFilesFilters(row: FileCandidate, q: FilesListQuery): boolean {
