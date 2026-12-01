@@ -49,6 +49,7 @@ import { PersonFilterPick } from "@/components/people/person-filter-pick";
 import { FileRowMenuHost, useFileRowMenu, dispatchFilesChanged, isSummarizable, type FileMenuTarget } from "@/components/files/file-row-menu";
 import { FilePreviewDrawer, type PreviewFile } from "@/components/files/file-preview-drawer";
 import { BulkMoveDialog, RowMenuTrigger, SearchField, fileGlyph as glyphFor } from "@/components/files/drive-parts";
+import { PdfThumb } from "@/components/files/pdf-thumb";
 import { apiFetch } from "@/lib/api-fetch";
 import { useFormat } from "@/lib/format/use-date-prefs";
 import { FILES_COLUMNS, readFilesColumns, readFilesViewType, type FilesColumnKey } from "@/lib/docs-prefs";
@@ -567,12 +568,15 @@ function GridView({ items, highlight, onOpenFolder, onOpenFile, onFav, menu, toT
           }
           const f = it.file;
           const Glyph = glyphFor(f.mimeType);
-          const isImg = fileTypeBucket(f.mimeType) === "images";
+          const bucket = fileTypeBucket(f.mimeType);
+          const glyph = <Glyph className="h-10 w-10 text-ink-2" strokeWidth={1.5} aria-hidden />;
           return (
             <div key={f.id} className={cn("group/tile relative", highlight === f.id ? "[&>button]:ring-2 [&>button]:ring-brand" : "")}>
               <button type="button" onClick={() => onOpenFile(f.id)} onContextMenu={(e) => menu.openFileAt(e, toTarget(f))} className="os-row flex w-full flex-col rounded-lg border border-line bg-raised p-4 text-start hover:bg-hover">
                 <span className="flex aspect-[16/10] w-full items-center justify-center overflow-hidden rounded-md bg-subtle">
-                  {isImg ? <img src={f.url} alt={f.name} className="h-full w-full object-cover" /> : <Glyph className="h-10 w-10 text-ink-2" strokeWidth={1.5} aria-hidden />}
+                  {bucket === "images" ? <img src={f.url} alt={f.name} className="h-full w-full object-cover" />
+                    : bucket === "pdfs" ? <PdfThumb fileId={f.id} url={f.url} size={f.size} version={f.updatedAt} fallback={glyph} />
+                    : glyph}
                 </span>
                 <span className="mt-3 line-clamp-2 text-base font-medium text-ink">{f.name}</span>
                 <span className="mt-1 text-xs text-ink-2">{fmt.bytes(f.size)} · <span title={fmt.title(f.createdAt)}>{fmt.date(f.createdAt)}</span></span>
