@@ -42,6 +42,7 @@ import { refreshSidebar } from "@/components/layout/os/sidebar-refresh";
 import { FileRowMenuHost, useFileRowMenu, dispatchFilesChanged, type FileMenuTarget } from "@/components/files/file-row-menu";
 import { FilePreviewDrawer, type PreviewFile } from "@/components/files/file-preview-drawer";
 import { BulkMoveDialog, RowMenuTrigger, SearchField, fileGlyph, type FileMoveTarget } from "@/components/files/drive-parts";
+import { PdfThumb } from "@/components/files/pdf-thumb";
 import { treeChanged } from "@/lib/work/container-events";
 import { apiFetch } from "@/lib/api-fetch";
 import { useFormat } from "@/lib/format/use-date-prefs";
@@ -591,13 +592,16 @@ function DriveGrid({ items, highlight, onOpenFile, onFav, menu, toTarget, emptyN
           <div className="grid grid-cols-2 gap-4 md:grid-cols-[repeat(auto-fill,minmax(200px,1fr))]">
             {files.map(({ file: f }) => {
               const Glyph = fileGlyph(f.mimeType);
-              const isImg = fileTypeBucket(f.mimeType) === "images";
+              const bucket = fileTypeBucket(f.mimeType);
               const touched = touchedIso(f);
+              const glyph = <Glyph className="h-10 w-10 text-ink-2" strokeWidth={1.5} aria-hidden />;
               return (
                 <div key={f.id} className={cn("group/tile relative min-w-0", highlight === f.id ? "[&>button]:ring-2 [&>button]:ring-brand" : "")}>
                   <button type="button" onClick={() => onOpenFile(f.id)} onContextMenu={(e) => menu.openFileAt(e, toTarget(f))} className="os-row flex w-full flex-col rounded-lg border border-line bg-raised p-3 text-start hover:bg-hover">
                     <span className="flex aspect-[16/10] w-full items-center justify-center overflow-hidden rounded-md bg-subtle">
-                      {isImg ? <img src={f.url} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Glyph className="h-10 w-10 text-ink-2" strokeWidth={1.5} aria-hidden />}
+                      {bucket === "images" ? <img src={f.url} alt="" loading="lazy" className="h-full w-full object-cover" />
+                        : bucket === "pdfs" ? <PdfThumb fileId={f.id} url={f.url} size={f.size} version={f.updatedAt} fallback={glyph} />
+                        : glyph}
                     </span>
                     <span className="mt-2 flex min-w-0 items-center gap-1.5">
                       <Glyph className="h-4 w-4 shrink-0 text-ink-2" strokeWidth={1.5} aria-hidden />

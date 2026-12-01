@@ -4,7 +4,7 @@
 // at `/files?file=[id]` on the one Drawer container (design-system 4.5).
 //
 //   header   folder › name 13px, Copy link, close (no Expand: a file has no page)
-//   preview  image at fit; PDF in a sandboxed iframe; video and audio with
+//   preview  image at fit; PDF pages drawn by our pdf.js (PdfDocPreview); video and audio with
 //            native controls; text and JSON monospaced; otherwise the type
 //            glyph and "No preview for this type"
 //   rows     Type · Size · Uploaded by · Uploaded · Location · Favorites
@@ -33,6 +33,7 @@ import { apiFetch } from "@/lib/api-fetch";
 import { useFormat } from "@/lib/format/use-date-prefs";
 import { fileTypeBucket, fileTypeLabel } from "@/lib/files-list";
 import { MoveFileDialog } from "./move-file-dialog";
+import { PdfDocPreview } from "./pdf-doc-preview";
 import { dispatchFilesChanged, downloadFile, isSummarizable } from "./file-row-menu";
 // The drawer opens over Work and Docs pages alike, so the builders below
 // stay canonical and every link is mapped into the section it is followed
@@ -227,7 +228,7 @@ export function FilePreviewDrawer({ fileId, initial, onClose, onChanged, canEdit
               {bucket === "images" ? (
                 <img src={file.url} alt={file.name} className="max-h-[360px] max-w-full rounded-md object-contain" />
               ) : bucket === "pdfs" ? (
-                <iframe src={file.url} title={file.name} sandbox="" className="h-[420px] w-full rounded-md border border-line bg-raised" />
+                <PdfDocPreview url={file.url} size={file.size} />
               ) : bucket === "video" ? (
                 <video src={file.url} controls className="max-h-[360px] w-full rounded-md" />
               ) : bucket === "audio" ? (
