@@ -91,6 +91,28 @@ describe("PDF picture queue", () => {
     expect(pending).toHaveLength(1);
   });
 
+  it("tries a file again after a failure that is not for good (a network error, a timeout)", async () => {
+    const pending: Pending[] = [];
+    const s = createThumbScheduler<string>({
+      concurrency: 1,
+      maxCached: 3,
+      render: (input, signal) => new Promise<string>((resolve, reject) => { pending.push({ input, signal, resolve, reject }); }),
+      revoke: () => {},
+      isPermanent: (e) => e instanceof Error && e.name === "InvalidPDFException",
+    });
+    const first = s.request("a", "A");
+    pending[0].reject(new Error("offline"));
+    await expect(first.promise).rejects.toThrow("offline");
+    expect(s.peek("a")).toBeUndefined();
+    const second = s.request("a", "A");
+    await tick();
+    expect(pending).toHaveLength(2);
+    const bad = new Error("not a PDF"); bad.name = "InvalidPDFException";
+    pending[1].reject(bad);
+    await expect(second.promise).rejects.toThrow("not a PDF");
+    expect(s.peek("a")).toBe("failed");
+  });
+
   it("keeps at most `maxCached` pictures, dropping and freeing the least recently used", async () => {
     const { s, pending, revoked } = harness(4, 2);
     s.request("a", "A"); s.request("b", "B");

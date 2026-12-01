@@ -6,7 +6,8 @@
 // away or unmounts before its turn takes its job out of the queue, and one
 // that leaves mid-render aborts it; a picture is kept for the visit, the
 // oldest dropped (and its object URL freed) past `maxCached`; a file that
-// failed is not tried again in the same visit.
+// failed for good (`isPermanent`: not a readable PDF, over the cap) is not
+// tried again in the same visit, while a network error or a timeout is.
 //
 // Pure: the renderer and the URL release are injected, so a unit test drives
 // it with fakes (thumb-scheduler.test.ts).
@@ -37,7 +38,10 @@ export function createThumbScheduler<I>(opts: {
   maxCached: number;
   render: (input: I, signal: AbortSignal) => Promise<string>;
   revoke: (url: string) => void;
+  /** Whether a failure is for good. Default: every failure is. */
+  isPermanent?: (err: unknown) => boolean;
 }): ThumbScheduler<I> {
+  const permanent = opts.isPermanent ?? (() => true);
   const cache = new Map<string, string>();
   const failed = new Set<string>();
   const inflight = new Map<string, Entry>();
@@ -69,7 +73,7 @@ export function createThumbScheduler<I>(opts: {
           e.resolve(url);
         })
         .catch((err: unknown) => {
-          if (!e.controller.signal.aborted) failed.add(key);
+          if (!e.controller.signal.aborted && permanent(err)) failed.add(key);
           e.reject(e.controller.signal.aborted ? new ThumbSkipped() : err);
         })
         .finally(() => {

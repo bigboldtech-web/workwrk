@@ -9,15 +9,24 @@
 // empty box. Drawn as canvases, the file stays a download for every other
 // door and the drawer still shows it.
 //
-// A page is drawn when it scrolls into view, at the drawer's width (sharp on a
-// 2x screen); the first PDF_PREVIEW_MAX_PAGES pages are offered, and a file
-// over PDF_PREVIEW_MAX_BYTES is not downloaded for a preview at all. Anything
-// that cannot be drawn says so and points at Download.
+// A page is drawn as it nears the view inside the preview's own scroller, at
+// the drawer's width (sharp on a 2x screen, capped in pixels), and freed again
+// when it is far off, so a long file never holds every page in memory. The
+// first PDF_PREVIEW_MAX_PAGES pages are offered; a file over
+// PDF_PREVIEW_MAX_BYTES is not downloaded for a preview at all; a file that
+// cannot be read, or does not load within a minute, says so and points at
+// Download.
 
 import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { SkeletonLines } from "@/components/ui/skeleton";
-import { PDF_PREVIEW_MAX_BYTES, PDF_PREVIEW_MAX_PAGES, fetchPdfBytes, loadPdfJs } from "@/lib/pdf/load-pdfjs";
+import {
+  PDF_PREVIEW_MAX_BYTES, PDF_PREVIEW_MAX_PAGES, fetchPdfBytes, loadPdfEngine, withTimeout,
+} from "@/lib/pdf/load-pdfjs";
+
+const LOAD_TIMEOUT_MS = 60_000;
+/** A drawn page is at most this many device pixels wide. */
+const MAX_PAGE_PX = 1400;
 
 type State =
   | { status: "loading" }
@@ -28,6 +37,7 @@ type State =
 export function PdfDocPreview({ url, size }: { url: string; size: number }) {
   const tooLarge = size > PDF_PREVIEW_MAX_BYTES;
   const [state, setState] = useState<State>(tooLarge ? { status: "too-large" } : { status: "loading" });
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (tooLarge) return;
@@ -36,19 +46,22 @@ export function PdfDocPreview({ url, size }: { url: string; size: number }) {
     let destroy: (() => void) | null = null;
     void (async () => {
       try {
-        const [lib, data] = await Promise.all([loadPdfJs(), fetchPdfBytes(url, PDF_PREVIEW_MAX_BYTES, ac.signal)]);
-        if (!live) return;
-        const task = lib.getDocument({ data });
-        destroy = () => { void task.destroy(); };
-        const doc = await task.promise;
+        const doc = await withTimeout((async () => {
+          const [{ lib, worker }, data] = await Promise.all([loadPdfEngine(), fetchPdfBytes(url, PDF_PREVIEW_MAX_BYTES, ac.signal)]);
+          const task = lib.getDocument({ data, worker });
+          destroy = () => { void task.destroy(); };
+          if (!live) throw new Error("closed");
+          return task.promise;
+        })(), LOAD_TIMEOUT_MS, () => ac.abort());
         const first = await doc.getPage(1);
         const vp = first.getViewport({ scale: 1 });
         if (live) setState({ status: "ready", doc, pages: doc.numPages, ratio: vp.height / vp.width });
       } catch {
         if (live) setState({ status: "error" });
+        (destroy as (() => void) | null)?.();
       }
     })();
-    return () => { live = false; ac.abort(); destroy?.(); };
+    return () => { live = false; ac.abort(); (destroy as (() => void) | null)?.(); };
   }, [url, tooLarge]);
 
   if (state.status === "too-large") {
@@ -63,10 +76,15 @@ export function PdfDocPreview({ url, size }: { url: string; size: number }) {
   const shown = Math.min(state.pages, PDF_PREVIEW_MAX_PAGES);
   return (
     <div className="w-full">
-      <div className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto" role="document" aria-label={`PDF, ${state.pages} page${state.pages === 1 ? "" : "s"}`}>
-        {Array.from({ length: shown }, (_, i) => (
-          <PdfPageCanvas key={i} doc={state.doc} pageNumber={i + 1} ratio={state.ratio} />
-        ))}
+      <div
+        ref={setScroller}
+        className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto"
+        role="document"
+        aria-label={`PDF, ${state.pages} page${state.pages === 1 ? "" : "s"}`}
+      >
+        {scroller ? Array.from({ length: shown }, (_, i) => (
+          <PdfPageCanvas key={i} doc={state.doc} pageNumber={i + 1} ratio={state.ratio} root={scroller} />
+        )) : null}
       </div>
       {state.pages > shown ? (
         <p className="mt-2 text-sm text-ink-2">Showing the first {shown} of {state.pages} pages. Download the file to read the rest.</p>
@@ -75,7 +93,7 @@ export function PdfDocPreview({ url, size }: { url: string; size: number }) {
   );
 }
 
-function PdfPageCanvas({ doc, pageNumber, ratio }: { doc: PDFDocumentProxy; pageNumber: number; ratio: number }) {
+function PdfPageCanvas({ doc, pageNumber, ratio, root }: { doc: PDFDocumentProxy; pageNumber: number; ratio: number; root: HTMLElement }) {
   const ref = useRef<HTMLCanvasElement>(null);
   // Until a page is drawn it holds page 1's shape, so the scroll length is right.
   const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
@@ -85,28 +103,40 @@ function PdfPageCanvas({ doc, pageNumber, ratio }: { doc: PDFDocumentProxy; page
     if (!canvas || typeof IntersectionObserver === "undefined") return;
     let live = true;
     let task: RenderTask | null = null;
+    let drawn = false;
+    const draw = async () => {
+      try {
+        const page = await doc.getPage(pageNumber);
+        if (!live || drawn) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const width = Math.min((canvas.clientWidth || 480) * dpr, MAX_PAGE_PX);
+        const base = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: width / base.width });
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
+        task = page.render({ canvas, viewport, background: "white" });
+        await task.promise;
+        task = null;
+        drawn = true;
+        if (live) setDims({ w: canvas.width, h: canvas.height });
+      } catch { /* cancelled, or a page that will not draw: it stays blank */ }
+    };
     const io = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return;
-      io.disconnect();
-      void (async () => {
-        try {
-          const page = await doc.getPage(pageNumber);
-          if (!live) return;
-          const cssWidth = canvas.clientWidth || 480;
-          const dpr = Math.min(window.devicePixelRatio || 1, 2);
-          const base = page.getViewport({ scale: 1 });
-          const viewport = page.getViewport({ scale: (cssWidth * dpr) / base.width });
-          canvas.width = Math.max(1, Math.floor(viewport.width));
-          canvas.height = Math.max(1, Math.floor(viewport.height));
-          task = page.render({ canvas, viewport, background: "white" });
-          await task.promise;
-          if (live) setDims({ w: canvas.width, h: canvas.height });
-        } catch { /* cancelled, or a page that will not draw: it stays blank */ }
-      })();
-    }, { rootMargin: "200px" });
+      const near = entries[entries.length - 1]?.isIntersecting ?? false;
+      if (near && !drawn && !task) void draw();
+      else if (!near && (drawn || task)) {
+        // Far off screen: stop drawing and give the pixels back. The CSS
+        // shape keeps its place, and it is drawn again on the way back.
+        task?.cancel();
+        task = null;
+        drawn = false;
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    }, { root, rootMargin: "800px 0px" });
     io.observe(canvas);
     return () => { live = false; io.disconnect(); task?.cancel(); };
-  }, [doc, pageNumber]);
+  }, [doc, pageNumber, root]);
 
   return (
     <canvas
