@@ -18,6 +18,9 @@ describe("Board column names stay in view", () => {
     // overflow-x-auto alone made the row a scroll box that never scrolled
     // up and down, so a sticky name inside it stuck to nothing.
     expect(kanban).not.toMatch(/className="flex gap-3 overflow-x-auto/);
+    // Without min-h-0 the root grows to every card, the box with it, and the
+    // page scrolls instead of the box (the review of a3c97328).
+    expect(kanban).toMatch(/<div className="flex min-h-0 flex-1 flex-col gap-2">/);
     expect(kanban).toMatch(/className="min-h-80 flex-1 overflow-auto pb-2"/);
     expect(kanban).toMatch(/className="flex min-h-full w-max min-w-full gap-3"/);
   });
@@ -36,29 +39,55 @@ describe("Board column names stay in view", () => {
   it("the List page and the Personal List give a Board a bounded height", () => {
     const listPage = read("src/app/(dashboard)/boards/[slug]/page.tsx");
     expect(listPage).toMatch(/activeView\?\.type === "KANBAN" \? " flex min-h-0 flex-col" : ""/);
+    // <main> is the Personal List's scroller and the page renders straight
+    // into it, so a Board there needs its own full-height column above the
+    // wrapper; every other view keeps the old layout ("contents").
     const personal = read("src/app/(dashboard)/my-work/personal/page.tsx");
-    expect(personal).toMatch(/activeView\?\.type === "KANBAN" \? " flex flex-col" : ""/);
+    expect(personal).toMatch(/const isKanban = activeView\?\.type === "KANBAN";/);
+    expect(personal).toMatch(/<div className=\{isKanban \? "flex h-full flex-col" : "contents"\}>/);
+    expect(personal).toMatch(/isKanban \? " flex flex-col" : ""/);
+  });
+
+  it("the drop line sits above the cards but under the stuck name", () => {
+    expect(kanban).toMatch(/absolute inset-x-1 z-\[1\] h-0\.5/);
   });
 });
 
 describe("A filter only you see says so in the toolbar", () => {
   const bar = read("src/components/board-view/board-filter-bar.tsx");
   const menu = bar.slice(bar.indexOf("export function FilterMenu"));
+  const canvas = read("src/components/board-view/board-canvas.tsx");
 
-  it("shows the notice beside the chip while the panel is closed", () => {
-    expect(menu).toMatch(/const ownNotice = personal\?\.onlyYou && !open \?/);
-    const notice = menu.indexOf("{ownNotice}");
-    const chip = menu.indexOf('aria-label="Filter"');
-    expect(notice).toBeGreaterThan(-1);
-    expect(notice).toBeLessThan(chip);
+  it("the chip itself reads Only you, panel open or closed, in every toolbar", () => {
+    expect(menu).toMatch(/const onlyYou = Boolean\(personal\?\.onlyYou\);/);
+    expect(menu).toMatch(/\{onlyYou \? <span[^>]*>\{active \? "· " : ""\}Only you<\/span> : null\}/);
+    expect(menu).toMatch(/aria-label=\{onlyYou \? "Filter, only you see it" : "Filter"\}/);
   });
 
-  it("offers Reset to everyone and Save for everyone only to those who may save", () => {
-    const notice = menu.slice(menu.indexOf("const ownNotice"), menu.indexOf("{ownNotice}"));
-    expect(notice).toMatch(/onClick=\{personal\.onReset\}/);
-    expect(notice).toMatch(/\{personal\.canSave \? \(/);
-    expect(notice).toMatch(/onClick=\{personal\.onSave\}/);
+  it("puts Reset and Save for everyone beside the chip only where the toolbar has room", () => {
+    expect(menu).toMatch(/const ownActions = personal\?\.onlyYou && personal\.inlineActions && !open \?/);
+    // The Table toolbar is one full row; the panel offers both there.
+    expect(canvas).toMatch(/inlineActions: viewType !== "TABLE"/);
+    const from = menu.indexOf("const ownActions");
+    const actions = menu.slice(from, menu.indexOf("return (", from));
+    expect(actions).toMatch(/onClick=\{personal\.onReset\}/);
+    expect(actions).toMatch(/\{personal\.canSave \? \(/);
+    expect(actions).toMatch(/onClick=\{personal\.onSave\}/);
     // The page's one blue primary is "+ Task"; this is a quiet text button.
-    expect(notice).not.toMatch(/bg-\[var\(--os-brand\)\]/);
+    expect(actions).not.toMatch(/bg-\[var\(--os-brand\)\]/);
+  });
+
+  it("compares what the filters show, not how they are written", () => {
+    expect(canvas).toMatch(/onlyYou: !sameEffectiveFilters\(filters, viewFilters\)/);
+    expect(canvas).toMatch(/const raw = sameEffectiveFilters\(next, base\) \? null : serializeFilters\(next\);/);
+  });
+
+  it("says saved for everyone only once the view holds the filter", () => {
+    const save = canvas.slice(canvas.indexOf("const saveFiltersForEveryone"), canvas.indexOf("const resetOwnFilters"));
+    const landed = save.indexOf("if (!landed) return;");
+    expect(landed).toBeGreaterThan(-1);
+    expect(save.indexOf("setViewFilters(chosen)")).toBeGreaterThan(landed);
+    expect(save.indexOf('toast("Filter saved for everyone')).toBeGreaterThan(landed);
+    expect(save).toMatch(/if \(liveViewId\.current === viewId\) setViewFilters\(chosen\);/);
   });
 });

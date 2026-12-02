@@ -39,7 +39,7 @@ import {
   hiddenByFilters,
   parseFilters,
   parseSavedFilters,
-  sameFilters,
+  sameEffectiveFilters,
   serializeFilters,
   type BoardFilters,
   type SavedFilter,
@@ -506,7 +506,10 @@ export function BoardCanvas({ boardId, viewId, viewType, viewConfig, initialItem
   const saveOwnFilters = useCallback((id: string, next: BoardFilters, base: BoardFilters) => {
     // The same as the view's is no override at all, so a later change to the
     // view's filter reaches this person too.
-    const raw = sameFilters(next, base) ? null : serializeFilters(next);
+    // A filter that shows the same tasks as the view's (an empty rule, AND
+    // or OR over one rule) is the view's: kept as theirs, it would stop
+    // following the view when someone saves a new filter for everyone.
+    const raw = sameEffectiveFilters(next, base) ? null : serializeFilters(next);
     rememberPersonalFilters(id, raw);
     if (pendingOwn.current && pendingOwn.current.viewId !== id) sendOwnFilters();
     pendingOwn.current = { viewId: id, raw };
@@ -530,17 +533,23 @@ export function BoardCanvas({ boardId, viewId, viewType, viewConfig, initialItem
     if (ownFilters && viewId) saveOwnFilters(viewId, next, viewFilters);
     else persistViewConfig({ filters: serializeFilters(next) }, "filters");
   }, [ownFilters, viewId, viewFilters, saveOwnFilters, persistViewConfig]);
+  // The view on screen now, read when a save for everyone lands: a tab
+  // switched meanwhile must not take the old view's filter as its own.
+  const liveViewId = useRef(viewId);
+  useEffect(() => { liveViewId.current = viewId; }, [viewId]);
   const saveFiltersForEveryone = useCallback(() => {
     if (!viewId || !viewQueue) return;
     const chosen = filters;
     persistViewConfig({ filters: serializeFilters(chosen) }, "filters");
-    setViewFilters(chosen);
-    // Your own copy is let go only once the view holds it: a refused or
-    // failed save (the queue says so) leaves the filter you picked yours.
+    // The view takes the filter, your own copy is let go and "saved" is said
+    // only once the view holds it: a refused or failed save (the queue says
+    // so) leaves the filter yours, and the chip still reads "Only you".
     void viewQueue.flush().then((landed) => {
-      if (landed) saveOwnFilters(viewId, chosen, chosen);
+      if (!landed) return;
+      if (liveViewId.current === viewId) setViewFilters(chosen);
+      saveOwnFilters(viewId, chosen, chosen);
+      toast("Filter saved for everyone on this view.", { tone: "success" });
     });
-    toast("Filter saved for everyone on this view.", { tone: "success" });
   }, [viewId, viewQueue, filters, persistViewConfig, saveOwnFilters, toast]);
   const resetOwnFilters = useCallback(() => {
     if (!viewId) return;
@@ -566,7 +575,14 @@ export function BoardCanvas({ boardId, viewId, viewType, viewConfig, initialItem
       onSavedFiltersChange={viewId ? setSavedFilters : undefined}
       personal={
         ownFilters
-          ? { onlyYou: !sameFilters(filters, viewFilters), canSave: canSaveView, onSave: saveFiltersForEveryone, onReset: resetOwnFilters }
+          ? {
+              onlyYou: !sameEffectiveFilters(filters, viewFilters),
+              canSave: canSaveView,
+              onSave: saveFiltersForEveryone,
+              onReset: resetOwnFilters,
+              // The Table's toolbar is one full row; every other view's wraps.
+              inlineActions: viewType !== "TABLE",
+            }
           : undefined
       }
     />

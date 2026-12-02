@@ -55,7 +55,9 @@ describe("the List says so", () => {
   });
 
   it("a person's own filter is let go only once the view holds it", () => {
-    expect(canvas).toMatch(/void viewQueue\.flush\(\)\.then\(\(landed\) => \{\s+if \(landed\) saveOwnFilters\(viewId, chosen, chosen\);/);
+    // 2026-12-02: the guard returns early, and the view's filter and the
+    // "saved" toast moved behind it too (board-sticky-own-filter test).
+    expect(canvas).toMatch(/void viewQueue\.flush\(\)\.then\(\(landed\) => \{\s+if \(!landed\) return;\s+if \(liveViewId\.current === viewId\) setViewFilters\(chosen\);\s+saveOwnFilters\(viewId, chosen, chosen\);/);
   });
 
   it("own-filter saves go one after another, and a closing tab sends at once", () => {

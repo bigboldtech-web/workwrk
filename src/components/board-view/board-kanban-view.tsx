@@ -700,11 +700,13 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
   // 2026-12-02: scrolled down a long board, nobody could tell In Progress
   // from In QA). Given a bounded height (the List page lays a board out to
   // fill the screen), the box scrolls and the horizontal scrollbar sits at
-  // the bottom of the screen, not under the longest column. It keeps at least
-  // 320px on a short screen (the page scrolls instead). Anywhere without a
-  // bounded height, it grows to its cards as before.
+  // the bottom of the screen, not under the longest column. Every flex level
+  // down to that box needs min-h-0 (this root too), or it grows to all its
+  // cards and the page scrolls instead. The box keeps at least 20rem on a
+  // short screen (the page scrolls then). Anywhere without a bounded height,
+  // it grows to its cards as before.
   return (
-    <div className="flex flex-1 flex-col gap-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       {error ? (
         <div className="px-4 py-2 text-xs text-red-500 bg-red-500/10 rounded-md flex items-center justify-between">
           {error}
@@ -779,7 +781,7 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
                   it, so it carries the column's colour, opaque (the column's
                   own light tint is see-through, and cards would show). */}
               <div
-                className="sticky top-0 z-10 -mt-1 flex items-center gap-2 rounded-md bg-[color-mix(in_srgb,var(--color-zinc-100)_60%,var(--color-app))] px-1 pt-1.5 pb-2.5 dark:bg-subtle"
+                className="sticky top-0 z-10 -mt-1 flex items-center gap-2 rounded-t-md bg-[color-mix(in_srgb,var(--color-zinc-100)_60%,var(--color-app))] px-1 pt-1.5 pb-2.5 dark:bg-subtle"
                 onDragOver={(e) => {
                   if (!canEdit || !dragId) return;
                   e.preventDefault();
@@ -1425,7 +1427,7 @@ function DropLine({ edge }: { edge: "top" | "bottom" }) {
   return (
     <span
       aria-hidden
-      className={`pointer-events-none absolute inset-x-1 z-10 h-0.5 rounded-full bg-[var(--os-brand)] ${edge === "top" ? "-top-[5px]" : "-bottom-[5px]"}`}
+      className={`pointer-events-none absolute inset-x-1 z-[1] h-0.5 rounded-full bg-[var(--os-brand)] ${edge === "top" ? "-top-[5px]" : "-bottom-[5px]"}`}
     />
   );
 }
