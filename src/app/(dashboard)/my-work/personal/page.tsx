@@ -98,7 +98,8 @@ export default async function PersonalListPage(props: {
         basePath="/my-work/personal"
       />
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-2">
+      {/* A Board fills the screen and scrolls inside itself, column names on top (as on a List page). */}
+      <div className={`min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-2${activeView?.type === "KANBAN" ? " flex flex-col" : ""}`}>
         <BoardCanvas
           boardId={board.id}
           viewId={activeView?.id ?? null}

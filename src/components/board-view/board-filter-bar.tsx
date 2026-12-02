@@ -390,8 +390,39 @@ export function FilterMenu({ filters, onChange, statuses, items, customFields = 
     onChange({ ...filters, connector: s.connector, rules: s.rules.map((r) => mkRule(r.field, r.operator, r.value)) });
   };
 
+  // A shared view's filter that is this person's alone says so in the
+  // toolbar, not only inside the panel. Team report 2026-12-02: tabs named
+  // for one person ("Shahood's Tasks") showed everyone's tasks, because the
+  // filter set on them stayed with the person who set it, and the only place
+  // that said so, with the button to share it, was in the closed panel.
+  // While the panel is open it says this itself, with the same two buttons.
+  const ownNotice = personal?.onlyYou && !open ? (
+    <div className="flex items-center gap-0.5 text-xs" role="status">
+      <span className="hidden px-1 text-ink-2 sm:inline">Only you see this filter</span>
+      <button
+        type="button"
+        onClick={personal.onReset}
+        title="Use the filter saved on this view"
+        className="h-7 px-1.5 rounded-md text-ink-2 hover:text-ink hover:bg-hover"
+      >
+        Reset
+      </button>
+      {personal.canSave ? (
+        <button
+          type="button"
+          onClick={personal.onSave}
+          title="Everyone who opens this view starts from this filter"
+          className="h-7 px-2 rounded-md font-medium text-[var(--os-brand-ink)] hover:bg-[color-mix(in_srgb,var(--os-brand)_12%,transparent)]"
+        >
+          Save for everyone
+        </button>
+      ) : null}
+    </div>
+  ) : null;
+
   return (
-    <div className="relative" ref={ref}>
+    <div className="relative flex items-center gap-1" ref={ref}>
+      {ownNotice}
       <button
         ref={anchorRef}
         type="button"
