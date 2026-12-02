@@ -452,7 +452,7 @@ export function FilterMenu({ filters, onChange, statuses, items, customFields = 
         title={onlyYou ? "Only you see this filter. Open it to save it for everyone or go back to the view's." : "Filter"}
         aria-label={onlyYou ? "Filter, only you see it" : "Filter"}
         aria-expanded={open}
-        className={`inline-flex items-center gap-1 h-7 px-1.5 rounded-md text-xs font-medium transition-colors ${
+        className={`inline-flex items-center gap-1 h-7 px-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
           active
             ? "text-[var(--os-brand-ink)] bg-[color-mix(in_srgb,var(--os-brand)_12%,transparent)] dark:bg-[color-mix(in_srgb,var(--os-brand)_28%,#1B1F26)]"
             : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"
