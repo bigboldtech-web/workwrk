@@ -85,8 +85,13 @@ describe("the editor wires them in", () => {
 });
 
 // Pen test 2026-11-28, V-63.
+//
+// The import loads the whole block editor. Alone it takes about a second, but
+// under the full suite it ran past vitest's 5s default twice (gates of
+// 2026-12-01 and 2026-12-02) and failed nothing but the clock. The time limit
+// is for that cold import; every check below is unchanged.
 describe("a doc too large to save", () => {
-  it("is measured in bytes, cheaply when far from the limit", async () => {
+  it("is measured in bytes, cheaply when far from the limit", { timeout: 30_000 }, async () => {
     const { docTooLargeToSave, DOC_SAVE_MAX_BYTES, DOC_TOO_LARGE_COPY } = await import("./block-doc-editor");
     expect(docTooLargeToSave("small")).toBe(false);
     expect(docTooLargeToSave("x".repeat(DOC_SAVE_MAX_BYTES + 1))).toBe(true);

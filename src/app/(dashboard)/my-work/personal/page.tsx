@@ -71,8 +71,14 @@ export default async function PersonalListPage(props: {
   const initialFields = parseBoardSchema(board.schema).fields;
   const statuses = getBoardStatuses(board);
 
+  // <main> is the scroller here, and this page renders straight into it. A
+  // Board needs a bounded height to scroll inside itself with its column names
+  // on top, so it gets a full-height column; every other view keeps <main>
+  // scrolling exactly as before ("contents" lays the children out as if this
+  // div were not there).
+  const isKanban = activeView?.type === "KANBAN";
   return (
-    <>
+    <div className={isKanban ? "flex h-full flex-col" : "contents"}>
       <OsPageHeader
         title="Personal list"
         // The Space icon catalog has no lock, and a Server Component cannot
@@ -98,7 +104,8 @@ export default async function PersonalListPage(props: {
         basePath="/my-work/personal"
       />
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-2">
+      {/* A Board fills the screen and scrolls inside itself, column names on top (as on a List page). */}
+      <div className={`min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-2${isKanban ? " flex flex-col" : ""}`}>
         <BoardCanvas
           boardId={board.id}
           viewId={activeView?.id ?? null}
@@ -130,6 +137,6 @@ export default async function PersonalListPage(props: {
           }
         />
       </div>
-    </>
+    </div>
   );
 }

@@ -190,6 +190,20 @@ export function sameFilters(a: BoardFilters, b: BoardFilters): boolean {
   return JSON.stringify(serializeFilters(a)) === JSON.stringify(serializeFilters(b));
 }
 
+/**
+ * Whether two filters show the same tasks. A rule with no value yet filters
+ * nothing, and AND or OR with fewer than two rules that do changes nothing,
+ * so neither makes a filter "differ" from the view's (the toolbar's "Only
+ * you" would otherwise show over a filter that hides no task).
+ */
+export function sameEffectiveFilters(a: BoardFilters, b: BoardFilters): boolean {
+  const norm = (f: BoardFilters) => {
+    const rules = f.rules.filter(ruleActive).map(({ field, operator, value }) => ({ field, operator, value }));
+    return JSON.stringify({ search: f.search.trim(), hideDone: f.hideDone, connector: rules.length > 1 ? f.connector : "AND", rules });
+  };
+  return norm(a) === norm(b);
+}
+
 export function activeRuleCount(f: BoardFilters): number {
   return f.rules.filter(ruleActive).length;
 }
@@ -300,7 +314,14 @@ interface FilterMenuProps {
    * (src/lib/work/personal-filters.ts). Present on such a view, and then the
    * panel says when theirs differs, with the way to share it or go back.
    */
-  personal?: { onlyYou: boolean; canSave: boolean; onSave: () => void; onReset: () => void };
+  personal?: {
+    onlyYou: boolean;
+    canSave: boolean;
+    onSave: () => void;
+    onReset: () => void;
+    /** Reset and Save for everyone beside the chip too (a toolbar with room). */
+    inlineActions?: boolean;
+  };
 }
 
 export function FilterMenu({ filters, onChange, statuses, items, customFields = [], boardId, savedFilters = [], onSavedFiltersChange, personal }: FilterMenuProps) {
@@ -390,16 +411,48 @@ export function FilterMenu({ filters, onChange, statuses, items, customFields = 
     onChange({ ...filters, connector: s.connector, rules: s.rules.map((r) => mkRule(r.field, r.operator, r.value)) });
   };
 
+  // A shared view's filter that is this person's alone says so on the chip,
+  // not only inside the panel. Team report 2026-12-02: tabs named for one
+  // person ("Shahood's Tasks") showed everyone's tasks, because the filter set
+  // on them stayed with the person who set it, and the only place that said
+  // so, with the button to share it, was in the closed panel. The chip reads
+  // "Only you" wherever it sits. Where the toolbar has room (a Board's wraps)
+  // Reset and Save for everyone sit beside it; the Table's toolbar is one full
+  // row already, so there they stay in the panel, which says it all too.
+  const onlyYou = Boolean(personal?.onlyYou);
+  const ownActions = personal?.onlyYou && personal.inlineActions && !open ? (
+    <div className="flex items-center gap-0.5 text-xs">
+      <button
+        type="button"
+        onClick={personal.onReset}
+        title="Use the filter saved on this view"
+        className="h-7 px-1.5 rounded-md text-ink-2 hover:text-ink hover:bg-hover"
+      >
+        Reset
+      </button>
+      {personal.canSave ? (
+        <button
+          type="button"
+          onClick={personal.onSave}
+          title="Everyone who opens this view starts from this filter"
+          className="h-7 px-2 rounded-md font-medium text-[var(--os-brand-ink)] hover:bg-[color-mix(in_srgb,var(--os-brand)_12%,transparent)]"
+        >
+          Save for everyone
+        </button>
+      ) : null}
+    </div>
+  ) : null;
+
   return (
-    <div className="relative" ref={ref}>
+    <div className="relative flex items-center gap-1" ref={ref}>
       <button
         ref={anchorRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
-        title="Filter"
-        aria-label="Filter"
+        title={onlyYou ? "Only you see this filter. Open it to save it for everyone or go back to the view's." : "Filter"}
+        aria-label={onlyYou ? "Filter, only you see it" : "Filter"}
         aria-expanded={open}
-        className={`inline-flex items-center gap-1 h-7 px-1.5 rounded-md text-xs font-medium transition-colors ${
+        className={`inline-flex items-center gap-1 h-7 px-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
           active
             ? "text-[var(--os-brand-ink)] bg-[color-mix(in_srgb,var(--os-brand)_12%,transparent)] dark:bg-[color-mix(in_srgb,var(--os-brand)_28%,#1B1F26)]"
             : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"
@@ -407,7 +460,9 @@ export function FilterMenu({ filters, onChange, statuses, items, customFields = 
       >
         <ListFilter className="w-4 h-4" />
         {active ? <span className="tabular-nums">{count} Filter{count === 1 ? "" : "s"}</span> : null}
+        {onlyYou ? <span className="whitespace-nowrap font-normal">{active ? "· " : ""}Only you</span> : null}
       </button>
+      {ownActions}
 
       {/* Portaled so it escapes the view canvas' overflow clipping and
           clamps to the viewport (was: absolute right-0, clipped left). */}

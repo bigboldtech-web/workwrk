@@ -331,8 +331,11 @@ export default async function BoardPage(props: {
       />
 
       {/* Renderer — its single toolbar row (filters + Statuses/Fields + the
-          "+ Task" passed below) is the one concise ClickUp-style toolbar. */}
-      <div className="flex-1 overflow-y-auto px-4 pt-1 pb-4">
+          "+ Task" passed below) is the one concise ClickUp-style toolbar.
+          A Board fills the rest of the screen and scrolls inside itself, so
+          its column names stay at the top while the cards scroll (team
+          report 2026-12-02); every other view scrolls here as before. */}
+      <div className={`flex-1 overflow-y-auto px-4 pt-1 pb-4${activeView?.type === "KANBAN" ? " flex min-h-0 flex-col" : ""}`}>
         <BoardCanvas
           boardId={board.id}
           viewId={activeView?.id ?? null}
