@@ -117,7 +117,7 @@ export function RunDrawer({ runId, onClose }: { runId: string; onClose: () => vo
       }
       footer={run && run.shareToken && run.status !== "CANCELLED" ? (
         <div className="flex h-14 items-center justify-end gap-2 border-t border-line bg-raised px-4">
-          <a href={`/run/${run.shareToken}`} target="_blank" rel="noopener" className="inline-flex h-9 items-center gap-2 rounded-md bg-brand px-3 text-base font-medium text-white hover:bg-brand-hover">
+          <a href={`/run/${run.shareToken}`} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-2 rounded-md bg-brand px-3 text-base font-medium text-white hover:bg-brand-hover">
             <ExternalLink className="h-4 w-4" strokeWidth={1.5} aria-hidden />
             {run.status === "COMPLETED" ? "Open run" : "Open run"}
           </a>

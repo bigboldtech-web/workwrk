@@ -87,8 +87,11 @@ export function talkRole(c: TalkConversationFacts, v: TalkViewerFacts): TalkRole
     if (isCreator && v.isMember) role = "full";
     else if (v.isMember) role = "edit";
   } else {
-    // Public channel.
-    if (isCreator || isOrgAdmin) role = "full";
+    // Public channel. Owners and Admins hold Full without joining; its
+    // creator holds Full only while still in it, as in a group or a private
+    // channel, so a creator who left or was removed keeps nothing (and can
+    // rejoin a findable one through canSelfJoin).
+    if ((isCreator && v.isMember) || isOrgAdmin) role = "full";
     else if (v.isMember) role = "edit";
   }
 

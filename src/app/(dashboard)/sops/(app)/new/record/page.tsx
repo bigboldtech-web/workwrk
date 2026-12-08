@@ -151,7 +151,7 @@ export default function RecordSopPage() {
                   <span className="inline-flex items-center gap-2 text-base text-ink"><span aria-hidden className="inline-block h-2 w-2 rounded-full bg-success-solid" />Recorder extension detected</span>
                 ) : (
                   <>
-                    <span className="inline-flex items-center gap-2 text-base text-ink"><span aria-hidden className="inline-block h-2 w-2 rounded-full bg-line-strong" />Recorder extension not detected · <a href={RECORDER_URL} target="_blank" rel="noopener" className="font-medium text-brand-deep hover:underline">Install the WorkwrK Recorder</a></span>
+                    <span className="inline-flex items-center gap-2 text-base text-ink"><span aria-hidden className="inline-block h-2 w-2 rounded-full bg-line-strong" />Recorder extension not detected · <a href={RECORDER_URL} target="_blank" rel="noopener noreferrer" className="font-medium text-brand-deep hover:underline">Install the WorkwrK Recorder</a></span>
                     <span className="text-sm text-ink-2">After installing, reload this page.</span>
                   </>
                 )}

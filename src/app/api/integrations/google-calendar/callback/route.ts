@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
 import { prisma } from "@/lib/prisma";
+import { authOptions } from "@/lib/auth";
 import { exchangeCode } from "@/services/googleCalendar";
 
 /**
@@ -41,8 +43,19 @@ export async function GET(req: NextRequest) {
   const cookie = req.cookies.get("gcal_state")?.value;
   if (!cookie || cookie !== state) return returnTo(false, "state_mismatch");
 
-  const [, userId] = state.split(":");
-  if (!userId) return returnTo(false, "bad_state");
+  const [, stateUserId] = state.split(":");
+  if (!stateUserId) return returnTo(false, "bad_state");
+
+  // The cookie and the state both arrive from the browser making this
+  // request, so together they prove nothing about whose account this is:
+  // anyone could send "x:<someone else's id>" twice and file their own
+  // Google tokens under that person. The tokens go to the signed-in person,
+  // and only when the round trip they started names them. Google's redirect
+  // back is a top-level GET, which carries the Lax session cookie.
+  const session = await getServerSession(authOptions);
+  const userId = (session?.user as { id?: string } | undefined)?.id;
+  if (!userId) return returnTo(false, "signed_out");
+  if (userId !== stateUserId) return returnTo(false, "state_mismatch");
 
   try {
     const tokens = await exchangeCode(code);

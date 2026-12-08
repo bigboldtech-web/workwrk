@@ -22,6 +22,8 @@
 // on that list even when there is no history entry to go back to. Its absence
 // costs a nicer fallback and nothing else.
 
+import { isSameOriginPath } from "./same-origin-path";
+
 export const TASK_DRAWER_INTENT_KEY = "workwrk:task-drawer-intent";
 
 export interface TaskDrawerIntent {
@@ -62,7 +64,7 @@ export function readTaskDrawer(itemId: string): TaskDrawerIntent | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<TaskDrawerIntent>;
     if (!parsed || parsed.itemId !== itemId) return null;
-    const from = typeof parsed.from === "string" && parsed.from.startsWith("/") && !parsed.from.startsWith("//") ? parsed.from : "/everything";
+    const from = isSameOriginPath(parsed.from) ? parsed.from : "/everything";
     return { itemId, from };
   } catch {
     return null;

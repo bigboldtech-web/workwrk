@@ -243,8 +243,16 @@ function asJson(v: unknown): Prisma.InputJsonValue | undefined {
 }
 
 // ── Locked-keys dot-path helpers ──────────────────────────────────
+//
+// The API accepts only the lockable keys (partitionLockedKeys), but a path is
+// still a stored string: one naming __proto__, constructor or prototype would
+// walk off the preferences into Object.prototype, so neither helper follows it.
+
+const UNSAFE_SEGMENTS = new Set(["__proto__", "constructor", "prototype"]);
+const safePath = (path: string[]) => path.length > 0 && !path.some((seg) => UNSAFE_SEGMENTS.has(seg));
 
 function getAt(obj: unknown, path: string[]): unknown {
+  if (!safePath(path)) return undefined;
   let cur: unknown = obj;
   for (const seg of path) {
     if (cur && typeof cur === "object" && seg in (cur as Record<string, unknown>)) {
@@ -257,6 +265,7 @@ function getAt(obj: unknown, path: string[]): unknown {
 }
 
 function setAt(obj: Record<string, unknown>, path: string[], value: unknown): void {
+  if (!safePath(path)) return;
   let cur: Record<string, unknown> = obj;
   for (let i = 0; i < path.length - 1; i++) {
     const seg = path[i];

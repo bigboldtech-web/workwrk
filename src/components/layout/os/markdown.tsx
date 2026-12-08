@@ -144,7 +144,12 @@ const UL = /^\s*[-*+]\s+/;
 const OL = /^\s*\d+[.)]\s+/;
 const QUOTE = /^\s{0,3}>\s?/;
 /** A table divider row: | --- | :---: | ---: | (the outer pipes optional). */
-const TABLE_DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+// Every run of spaces is followed by something it cannot swallow (a pipe, a
+// dash, a colon or the end), so a long line of spaces is refused in one pass.
+// "\s*\|?\s*" read the same lines but tried every split of the spaces between
+// its two runs: a 40,000-space line took a quarter of a second, and it grows
+// with the square.
+const TABLE_DIVIDER = /^\s*(?:\|\s*)?:?-+:?\s*(?:\|\s*:?-+:?\s*)*(?:\|\s*)?$/;
 
 /** The cells of one table row, "| a | b |" or "a | b". */
 export function tableCells(line: string): string[] {

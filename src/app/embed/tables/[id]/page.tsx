@@ -109,7 +109,7 @@ export default function TableEmbedPage() {
         </>
       )}
       <p className="mt-3 text-center text-xs text-ink-3">
-        <a href="https://workwrk.com" target="_blank" rel="noopener" className="hover:underline">Powered by WorkwrK</a>
+        <a href="https://workwrk.com" target="_blank" rel="noopener noreferrer" className="hover:underline">Powered by WorkwrK</a>
       </p>
     </div>
   );

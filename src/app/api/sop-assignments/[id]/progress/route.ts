@@ -34,11 +34,19 @@ export async function PATCH(
   const body = await req.json().catch(() => BAD_JSON);
 
   if (body === BAD_JSON) return badJson();
-  const { stepIndex, completed, quizScore } = body;
+  // Only real steps count toward completion: an index outside the checklist
+  // would mark it COMPLETED (and write its compliance record) without one
+  // real step ticked. No client sends a quiz score and there is no graded
+  // quiz, so a score from the request is never trusted; one already stored
+  // still counts below.
+  const { stepIndex, completed } = body;
+  const total = assignment.stepsTotal;
+  const isStep = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) < total;
+  if (stepIndex != null && !isStep(stepIndex)) return jsonError("That step is not part of this checklist", 400);
 
   // Get current progress
   const currentProgress = (assignment.progress as any) || { completedSteps: [] };
-  let completedSteps: number[] = currentProgress.completedSteps || [];
+  let completedSteps: number[] = (currentProgress.completedSteps || []).filter(isStep);
 
   if (stepIndex != null) {
     if (completed) {
@@ -58,10 +66,8 @@ export async function PATCH(
   let score: number | null = null;
   if (assignment.stepsTotal > 0) {
     const completionPct = (stepsCompleted / assignment.stepsTotal) * 100;
-    if (quizScore != null) {
+    if (currentProgress.quizScore != null) {
       // 70% completion + 30% quiz
-      score = Math.round(completionPct * 0.7 + quizScore * 0.3);
-    } else if (currentProgress.quizScore != null) {
       score = Math.round(completionPct * 0.7 + currentProgress.quizScore * 0.3);
     } else {
       score = Math.round(completionPct);
@@ -70,7 +76,7 @@ export async function PATCH(
 
   const newProgress = {
     completedSteps,
-    quizScore: quizScore ?? currentProgress.quizScore ?? null,
+    quizScore: currentProgress.quizScore ?? null,
   };
 
   const updated = await prisma.sOPAssignment.update({

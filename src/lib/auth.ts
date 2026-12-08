@@ -121,6 +121,11 @@ async function passwordMatches(password: string, hash: string | null | undefined
 
 // Backup codes are one-time: a match is CONSUMED (removed from the stored set)
 // so the same code can never be replayed.
+//
+// The removal is one conditional statement, and only the request whose
+// statement removed the hash signs in. Two sign-ins racing with the same code
+// both match the set they read, but only one finds the hash still there; and
+// a whole-array write would put back a code another sign-in had just used.
 async function verifyAndConsumeBackupCode(
   userId: string,
   code: string,
@@ -128,9 +133,8 @@ async function verifyAndConsumeBackupCode(
 ): Promise<boolean> {
   for (let i = 0; i < hashed.length; i++) {
     if (await bcrypt.compare(code, hashed[i])) {
-      const remaining = hashed.filter((_, idx) => idx !== i);
-      await prisma.user.update({ where: { id: userId }, data: { mfaBackupCodes: remaining } });
-      return true;
+      const removed = await prisma.$executeRaw`UPDATE "User" SET "mfaBackupCodes" = array_remove("mfaBackupCodes", ${hashed[i]}) WHERE "id" = ${userId} AND ${hashed[i]} = ANY("mfaBackupCodes")`;
+      return removed === 1;
     }
   }
   return false;

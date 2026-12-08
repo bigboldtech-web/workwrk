@@ -20,6 +20,11 @@ on:
   push:
     branches: [main]
 
+# Read the code, nothing more: no step writes to the repository, its issues
+# or its pull requests, so the token cannot either.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

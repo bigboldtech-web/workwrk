@@ -154,14 +154,14 @@ export function SpaceFilesCard({ spaceId, spaceName, canEdit, filesHref }: {
                   <Icon className="h-4 w-4 text-zinc-500" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <a href={f.url} target="_blank" rel="noopener" className="block truncate text-base text-zinc-800 hover:text-[#0073EA]" title={f.name}>
+                  <a href={f.url} target="_blank" rel="noopener noreferrer" className="block truncate text-base text-zinc-800 hover:text-[#0073EA]" title={f.name}>
                     {f.name}
                   </a>
                   <span className="text-xs text-zinc-400">
                     {fmtSize(f.size)} · {new Date(f.updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
                   </span>
                 </div>
-                <a href={f.url} target="_blank" rel="noopener" aria-label={`Open ${f.name}`} className="rounded-md p-1.5 text-zinc-300 opacity-0 hover:bg-zinc-100 hover:text-zinc-700 group-hover:opacity-100">
+                <a href={f.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${f.name}`} className="rounded-md p-1.5 text-zinc-300 opacity-0 hover:bg-zinc-100 hover:text-zinc-700 group-hover:opacity-100">
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
                 {canEdit ? (

@@ -14,6 +14,7 @@
 // wrappers so the vitest suite proves the rule without a DOM.
 
 import { SETTINGS_ROUTES, WORK_HOME_HREF } from "./nav/route-hub";
+import { isSameOriginPath } from "./nav/same-origin-path";
 
 export const SETTINGS_RETURN_KEY = "workwrk:settings:return";
 export const LAST_APP_PATH_KEY = "workwrk:shell:last-app-path";
@@ -34,9 +35,9 @@ export function isSettingsRoute(pathname: string | null | undefined): boolean {
   return SETTINGS_ROUTES.some((p) => pathname === p || pathname.startsWith(`${p}/`) || pathname.startsWith(`${p}?`));
 }
 
-/** A same-origin app path: absolute, no protocol, no double slash. */
+/** A same-origin app path: absolute, no protocol, no double slash, no "/\host" (isSameOriginPath). */
 function isSafeAppPath(p: string | null | undefined): p is string {
-  return typeof p === "string" && p.startsWith("/") && !p.startsWith("//") && !/^\/[a-z]+:/i.test(p);
+  return isSameOriginPath(p) && !/^\/[a-z]+:/i.test(p);
 }
 
 export function resolveCloseTarget(input: {

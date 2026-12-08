@@ -6,10 +6,10 @@ import { buildAuthUrl, isGoogleEnabled } from "@/services/googleCalendar";
 /**
  * Kick off the Google Calendar OAuth dance.
  *
- * Sets a signed HttpOnly `gcal_state` cookie so the callback can verify
- * the round trip wasn't forged. The cookie carries: the CSRF nonce and
- * the userId of the caller (callbacks don't have a session guarantee,
- * especially from cross-site redirects).
+ * Sets an HttpOnly `gcal_state` cookie (a random nonce and the caller's
+ * userId) that the callback compares with Google's `state`. The cookie is
+ * not signed, so the callback also requires the signed-in session and
+ * refuses a state that names anyone else.
  */
 export async function GET() {
   const { error, session } = await getSessionOrFail();

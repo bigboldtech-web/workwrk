@@ -46,13 +46,12 @@ import { emitItemChanged } from "@/lib/realtime-events";
 import { openTask } from "@/lib/nav/open-task";
 import { WORK_HOME_HREF } from "@/lib/nav/route-hub";
 import { DEFAULT_STATUS_OPTIONS } from "@/lib/board-items-shared";
+import { isSameOriginPath } from "@/lib/nav/same-origin-path";
 
-/** Only a same-origin path is accepted, and only one that starts with a single
- *  "/": "//evil.test" is a protocol-relative URL, not a path. */
+/** Only a same-origin path is accepted: "//evil.test" and "/\evil.test" are
+ *  other hosts to a browser, not paths (isSameOriginPath). */
 function safeReturnTo(raw: string | null): string | null {
-  if (!raw) return null;
-  if (!raw.startsWith("/") || raw.startsWith("//")) return null;
-  return raw;
+  return isSameOriginPath(raw) ? raw : null;
 }
 
 export default function ItemDetailPage() {

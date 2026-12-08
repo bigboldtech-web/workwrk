@@ -374,6 +374,9 @@ export function parseExpiry(raw: string | null | undefined): Date | null | "inva
     const d = new Date(`${s}T23:59:59.999Z`);
     return Number.isNaN(d.getTime()) ? "invalid" : d;
   }
+  // Only an ISO instant otherwise: Date would also read "January 1, 2030"
+  // or "1/2/2030", each in the server's own way.
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})$/.test(s)) return "invalid";
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? "invalid" : d;
 }

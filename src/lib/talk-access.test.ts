@@ -36,6 +36,12 @@ describe("talkRole", () => {
     expect(talkRole(channel(), viewer({ isMember: false }))).toBe("none");
   });
 
+  it("takes Full from a public channel's creator once they are out of it", () => {
+    // Rafter 2026-12-08: removing the creator left them managing the channel.
+    expect(talkRole(channel({ createdById: ME }), viewer({ isMember: false }))).toBe("none");
+    expect(talkRole(channel({ createdById: ME }), viewer({ isMember: false, orgRole: "ADMIN" }))).toBe("full");
+  });
+
   it("gives both sides of a DM edit and nobody full", () => {
     const dm: TalkConversationFacts = { type: "DM", name: null, createdById: ME, restricted: false, archivedAt: null };
     expect(talkRole(dm, viewer())).toBe("edit");

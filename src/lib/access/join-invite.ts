@@ -8,6 +8,7 @@ import { OBJECT_ROLE_LABEL, ORG_ROLE_LABEL } from "./labels";
 import { roleFromSpaceRole } from "./id-sets";
 import { orgRoleOf } from "./org-role";
 import { WORK_HOME_HREF } from "../nav/route-hub";
+import { isSameOriginPath } from "../nav/same-origin-path";
 
 export type JoinOrgRole = "ADMIN" | "MEMBER" | "GUEST";
 
@@ -61,7 +62,7 @@ export function spaceObjectRoleLabel(spaceRole: string | null | undefined): stri
 
 /** Where the person lands after joining: the invitation's object, else its Space, else Work home. Never guessed by the client. */
 export function joinLanding(input: { objectUrl?: string | null; spaceId?: string | null }): string {
-  if (input.objectUrl && input.objectUrl.startsWith("/") && !input.objectUrl.startsWith("//")) return input.objectUrl;
+  if (isSameOriginPath(input.objectUrl)) return input.objectUrl;
   if (input.spaceId) return `/spaces/${encodeURIComponent(input.spaceId)}`;
   return WORK_HOME_HREF;
 }

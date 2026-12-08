@@ -27,7 +27,9 @@ const CLOSERS = /[＞﹥›〉⟩〉❭❯❱]/g;
  * U+2064), the byte order mark, the Mongolian vowel separator and the tag
  * letters.
  */
-const HIDDEN = /[‪-‮⁦-⁩​⁠-⁤﻿᠎]|[\u{E0000}-\u{E007F}]/gu;
+// Written as escapes: the characters themselves are invisible, and a file
+// holding them raw is what a trojan-source check (rightly) flags.
+const HIDDEN = /[\u202A-\u202E\u2066-\u2069\u200B\u2060-\u2064\uFEFF\u180E]|[\u{E0000}-\u{E007F}]/gu;
 
 export function plainData(s: string): string {
   return String(s ?? "")

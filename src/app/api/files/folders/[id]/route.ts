@@ -32,10 +32,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const { error, session } = await getSessionOrFail();
   if (error) return error;
   const orgId = getOrgId(session);
+  const userId = getUserId(session);
   const { id } = await params;
 
-  const existing = await prisma.fileFolder.findFirst({ where: { id, organizationId: orgId }, select: { id: true } });
+  const existing = await prisma.fileFolder.findFirst({ where: { id, organizationId: orgId }, select: { id: true, createdById: true } });
   if (!existing) return jsonError("not found", 404);
+  // Rename and move need the same Full access as Trash (the header above):
+  // the folder's creator or an org admin. The list's canManage says the same,
+  // so the menu never offers a rename this refuses.
+  const orgRole = viewerFromSessionObject(session)?.orgRole;
+  if (existing.createdById !== userId && orgRole !== "OWNER" && orgRole !== "ADMIN") {
+    return jsonError("You need Full access on this folder to rename or move it.", 403);
+  }
 
   const body = await req.json().catch(() => ({}));
   const data: { name?: string; parentId?: string | null } = {};
