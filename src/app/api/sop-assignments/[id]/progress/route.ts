@@ -4,6 +4,18 @@ import { prisma } from "@/lib/prisma";
 import { getSessionOrFail, getUserId, getOrgId, jsonError, jsonSuccess } from "@/lib/api-helpers";
 import { triggerRecalculation } from "@/services/performanceScoreService";
 
+/**
+ * The checklist's steps as the SOP holds them NOW, counted as the assignment
+ * route counts them when it assigns (sections[].steps). stepsTotal is that
+ * count at assign time and is never refreshed when the SOP is edited, so a
+ * step added later would be refused against it, and a checklist assigned
+ * while empty would refuse every tick.
+ */
+function checklistStepCount(content: unknown): number {
+  const sections = ((content as { sections?: unknown } | null)?.sections as Array<{ steps?: unknown[] } | null> | undefined) || [];
+  return sections.reduce((sum, s) => sum + (Array.isArray(s?.steps) ? s.steps.length : 0), 0);
+}
+
 // PATCH: Update step completion progress
 export async function PATCH(
   req: NextRequest,
@@ -36,11 +48,10 @@ export async function PATCH(
   if (body === BAD_JSON) return badJson();
   // Only real steps count toward completion: an index outside the checklist
   // would mark it COMPLETED (and write its compliance record) without one
-  // real step ticked. No client sends a quiz score and there is no graded
-  // quiz, so a score from the request is never trusted; one already stored
-  // still counts below.
+  // real step ticked. A quiz score is never taken from this request; only
+  // the one POST below grades and stores counts.
   const { stepIndex, completed } = body;
-  const total = assignment.stepsTotal;
+  const total = checklistStepCount(assignment.sop.content);
   const isStep = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) < total;
   if (stepIndex != null && !isStep(stepIndex)) return jsonError("That step is not part of this checklist", 400);
 
@@ -60,12 +71,12 @@ export async function PATCH(
   }
 
   const stepsCompleted = completedSteps.length;
-  const allDone = stepsCompleted >= assignment.stepsTotal && assignment.stepsTotal > 0;
+  const allDone = stepsCompleted >= total && total > 0;
 
-  // Calculate score: (stepsCompleted / stepsTotal) * 100, adjusted by quiz if present
+  // Calculate score: (stepsCompleted / steps) * 100, adjusted by quiz if present
   let score: number | null = null;
-  if (assignment.stepsTotal > 0) {
-    const completionPct = (stepsCompleted / assignment.stepsTotal) * 100;
+  if (total > 0) {
+    const completionPct = (stepsCompleted / total) * 100;
     if (currentProgress.quizScore != null) {
       // 70% completion + 30% quiz
       score = Math.round(completionPct * 0.7 + currentProgress.quizScore * 0.3);
@@ -83,6 +94,8 @@ export async function PATCH(
     where: { id },
     data: {
       progress: newProgress,
+      // Kept in step with the SOP as it is now (checklistStepCount).
+      stepsTotal: total,
       stepsCompleted,
       score,
       status: allDone ? "COMPLETED" : stepsCompleted > 0 ? "IN_PROGRESS" : "ASSIGNED",
@@ -98,7 +111,7 @@ export async function PATCH(
   if (allDone) {
     const complianceData = {
       period: new Date().toISOString().slice(0, 7), // YYYY-MM
-      stepsTotal: assignment.stepsTotal,
+      stepsTotal: total,
       stepsCompleted,
       score,
       completedAt: new Date(),
@@ -138,7 +151,7 @@ export async function POST(
 
   const assignment = await prisma.sOPAssignment.findFirst({
     where: { id, userId, sop: { organizationId: getOrgId(session) } },
-    include: { sop: { select: { content: true } } },
+    include: { sop: { select: { content: true, sopType: true } } },
   });
 
   if (!assignment) return jsonError("Assignment not found", 404);
@@ -158,25 +171,28 @@ export async function POST(
 
   if (quiz.length === 0) return jsonError("This SOP has no quiz");
 
-  // Grade quiz
-  let correct = 0;
+  // Grade quiz. Each question counts once: the same right answer sent a
+  // hundred times would otherwise score far past 100.
+  const right = new Set<number>();
   answers.forEach((a: any) => {
-    const question = quiz[a.questionIndex];
-    if (question && question.correctAnswer === a.answer) {
-      correct++;
-    }
+    const qi = a?.questionIndex;
+    if (!Number.isInteger(qi) || qi < 0 || qi >= quiz.length) return;
+    if (quiz[qi] && quiz[qi].correctAnswer === a.answer) right.add(qi);
   });
+  const correct = right.size;
 
   const quizScore = Math.round((correct / quiz.length) * 100);
 
-  // Update progress with quiz score
+  // Update progress with quiz score. Only steps the checklist holds now
+  // count, as in PATCH (a reference SOP has none, and scores on the quiz).
   const currentProgress = (assignment.progress as any) || { completedSteps: [] };
-  const completedSteps = currentProgress.completedSteps || [];
+  const steps = assignment.sop.sopType === "CHECKLIST" ? checklistStepCount(content) : 0;
+  const completedSteps = ((currentProgress.completedSteps || []) as unknown[]).filter((n) => Number.isInteger(n) && (n as number) >= 0 && (n as number) < steps);
   const stepsCompleted = completedSteps.length;
 
   let score: number | null = null;
-  if (assignment.stepsTotal > 0) {
-    const completionPct = (stepsCompleted / assignment.stepsTotal) * 100;
+  if (steps > 0) {
+    const completionPct = (stepsCompleted / steps) * 100;
     score = Math.round(completionPct * 0.7 + quizScore * 0.3);
   } else {
     score = quizScore;

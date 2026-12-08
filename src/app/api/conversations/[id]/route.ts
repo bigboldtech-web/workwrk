@@ -117,9 +117,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   // conversation, so the member list is tried first and the user row second
   // rather than the line simply disappearing when they do.
   // canRestore: whether the archived banner may send members to them. A
-  // private channel's creator holds Full only while they are in it, and
-  // someone who left the workspace can restore nothing; then the banner
-  // names a workspace admin, who can, from Browse channels.
+  // channel's creator, public or private, holds Full only while they are in
+  // it (talk-access), and someone who left the workspace can restore
+  // nothing; then the banner names a workspace admin, who can, from Browse
+  // channels.
   let owner: { id: string; name: string; canRestore: boolean } | null = null;
   if (ctx.conversation.createdById) {
     const inRoom = members.find((m) => m.userId === ctx.conversation.createdById)?.user;
@@ -129,7 +130,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const u = inRoom ?? await personHere(gate.organizationId, ctx.conversation.createdById, "any");
     if (u) {
       const stillHere = (await standingHere(gate.organizationId, u.id))?.live === true;
-      const canRestore = stillHere && ctx.conversation.type === "CHANNEL" && (!ctx.conversation.restricted || !!inRoom);
+      const canRestore = stillHere && ctx.conversation.type === "CHANNEL" && !!inRoom;
       owner = { id: u.id, name: `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() || "Someone", canRestore };
     }
   }

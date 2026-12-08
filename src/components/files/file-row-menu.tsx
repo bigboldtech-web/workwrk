@@ -223,7 +223,9 @@ export function FolderRowMenu({ folder, onClose, onChanged }: {
   return (
     <MenuList style={{ minWidth: 220 }}>
       <MenuItem icon={FolderOpen} label="Open" onClick={() => { onClose(); router.push(`/files?folder=${encodeURIComponent(folder.id)}`); }} />
-      <MenuItem icon={Pencil} label="Rename" onClick={() => { setDraft(folder.name); setMode("rename"); }} />
+      {/* Rename needs the same Full access as Trash (the folder PATCH refuses
+          anyone else); a new folder inside is open to everyone, as POST is. */}
+      {canManage ? <MenuItem icon={Pencil} label="Rename" onClick={() => { setDraft(folder.name); setMode("rename"); }} /> : null}
       <MenuItem icon={FolderPlus} label="New folder inside" onClick={() => void newInside()} />
       {canManage ? (
         <>
