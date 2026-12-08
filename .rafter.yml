@@ -8,24 +8,28 @@ ignore:
   # dual-purpose search/invite combobox with no value/onChange/form binding;
   # type="email"+required would break name search and is meaningless off a form.
   # Heuristic fires on every <input type="text">; no email-only sink exists.
-  - rule: R-E98AA
+  - paths: ["src/**/*.tsx"]
+    rules: ["R-E98AA"]
+    reason: "Not a security finding: a type=text field is not an email field. The flagged inputs are names, domains, URLs and search boxes, and the one email-like box is a search-or-invite combobox."
 
   # R-374DB: path.join "traversal". All flagged sinks build paths from constants,
   # the session orgId, Date.now(), or a mime->ext whitelist — no attacker-
   # controlled segment reaches them. The scripts/* hits are build-time tooling on
   # constant paths (import.meta.url, hardcoded target lists), not runtime-reachable.
-  - rule: R-374DB
+  # 2026-12-08: narrowed from the whole repo to scripts/ only. A repo-wide
+  # suppression of path traversal would hide the next real one in a route;
+  # any src/ hit the next scan raises is checked file by file, like the rest.
+  - paths: ["scripts/**"]
+    rules: ["R-374DB"]
+    reason: "Build-time tooling on constant paths (import.meta.url, hardcoded target lists). Nothing here runs on a request."
 
   # R-6D5E2: "vulnerable i18next 3.4.2". The project has no i18next dependency
   # (it uses next-intl). The cited lockfile lines are @smithy/util-endpoints,
   # consola, and flatted — unrelated packages that merely share version 3.4.2.
-  - rule: R-6D5E2
+  - paths: ["package-lock.json"]
+    rules: ["R-6D5E2"]
+    reason: "No i18next dependency exists. The cited lockfile lines are other packages that happen to be at version 3.4.2."
 
-  # R-5EC1A: "high-priority comment tag 'Stub'" in src/lib/payroll/provider.ts.
-  # An intentional, documented preview-only payroll provider (post action stays
-  # disabled until a real provider is wired). Not a security defect.
-  - rule: R-5EC1A
-    path: src/lib/payroll/provider.ts
   # ── Scan of 2026-12-08 (121 errors, 214 warnings, 54 notes) ──────────────
   # Entries below use the documented form (docs.rafter.so/suppression): the
   # rule plus the exact files it was checked in, never a whole folder, so the
@@ -132,7 +136,7 @@ ignore:
 
   - paths: ["src/app/*/settings/billing/page.tsx", "src/components/files/file-row-menu.tsx"]
     rules: ["R-753A8"]
-    reason: "Neither file listens for message events. The URLs come from our own API (Stripe portal and checkout links, a signed file link) over a same-origin fetch."
+    reason: "Neither file listens for message events. Billing opens Stripe portal and checkout links from our own API. A file opens only an http(s) address: the create route refuses any other kind of link, and the menu checks the scheme again before window.open."
 
   - paths: ["services/browser-host/install/install.sh"]
     rules: ["R-9D881"]
@@ -232,7 +236,7 @@ ignore:
       - "src/lib/contracts.ts"
       - "src/lib/link-url.ts"
     rules: ["R-87F6A"]
-    reason: "A form check before submit. The pattern excludes all whitespace, CR and LF included, so no header can be injected, and nodemailer encodes the real addresses."
+    reason: "An email shape check (the contracts one is the Send check the form and the API routes share). The pattern excludes all whitespace, CR and LF included, so no header can be injected, and nodemailer encodes the real addresses."
 
   - paths: ["src/lib/access/access-panel.ts", "src/lib/item-role.ts", "src/lib/mcp/write-test-world.ts", "src/app/api/ai/digest/route.ts", "src/components/access/manage-access-model.ts", "src/components/docs/block-doc-editor.tsx", "src/lib/access/resolve.ts"]
     rules: ["R-08269"]

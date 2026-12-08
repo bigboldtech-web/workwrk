@@ -171,12 +171,15 @@ export async function POST(
 
   if (quiz.length === 0) return jsonError("This SOP has no quiz");
 
-  // Grade quiz. Each question counts once: the same right answer sent a
-  // hundred times would otherwise score far past 100.
+  // Grade quiz. Only the first answer to each question is graded: the same
+  // right answer sent a hundred times would score far past 100, and every
+  // option sent for one question would always hit the right one.
+  const seen = new Set<number>();
   const right = new Set<number>();
   answers.forEach((a: any) => {
     const qi = a?.questionIndex;
-    if (!Number.isInteger(qi) || qi < 0 || qi >= quiz.length) return;
+    if (!Number.isInteger(qi) || qi < 0 || qi >= quiz.length || seen.has(qi)) return;
+    seen.add(qi);
     if (quiz[qi] && quiz[qi].correctAnswer === a.answer) right.add(qi);
   });
   const correct = right.size;

@@ -18,6 +18,7 @@ import { PlacementConflict, lockParentFolder, resolveCreate } from "@/lib/access
 import { getEffectivePreferences } from "@/lib/preferences";
 import { folderAndBelow, matchesFilesFilters, matchesFilesView, parseFilesListQuery, sortFiles, type FileCandidate } from "@/lib/files-list";
 import { sliceByCursor } from "@/lib/list-query";
+import { isSameOriginPath } from "@/lib/nav/same-origin-path";
 
 /**
  * The read gate over a set of files, one world for the whole batch
@@ -280,6 +281,13 @@ export async function POST(req: NextRequest) {
   const description = typeof body.description === "string" ? body.description.slice(0, 500) : null;
 
   if (!name || !url) return jsonError("name + url required");
+  // Every file is opened and downloaded through this url, so it must be a
+  // web address (an upload's signed link, a pasted share link) or one of our
+  // own paths (/api/uploads/...). A javascript: or data: url stored here
+  // would run, or fake a page, for whoever opens the file.
+  if (!/^https?:\/\/[^\s]+$/i.test(url) && !isSameOriginPath(url)) {
+    return jsonError("A file link must be a web address starting with https://", 400);
+  }
 
   if (folderId) {
     const folder = await prisma.fileFolder.findFirst({ where: { id: folderId, organizationId: orgId }, select: { id: true } });

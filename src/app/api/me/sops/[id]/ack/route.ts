@@ -31,10 +31,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const assignment = await prisma.sOPAssignment.findUnique({
     where: { id },
-    select: { id: true, sopId: true, userId: true, status: true, stepsTotal: true, progress: true },
+    select: { id: true, sopId: true, userId: true, status: true, stepsTotal: true, progress: true, sop: { select: { sopType: true } } },
   });
   if (!assignment || assignment.userId !== u.id) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+  // A checklist is completed by running it (its steps, its compliance score),
+  // never by an acknowledgement: this would record it done at 100 with no
+  // step ticked. Both screens offer Acknowledge only on the other kinds.
+  if (assignment.sop.sopType === "CHECKLIST") {
+    return NextResponse.json({ error: "A checklist is completed by running it" }, { status: 400 });
   }
   if (assignment.status === "COMPLETED") {
     return NextResponse.json({ assignment, alreadyAcknowledged: true });
@@ -106,10 +112,15 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   const { id } = await params;
   const assignment = await prisma.sOPAssignment.findUnique({
     where: { id },
-    select: { id: true, sopId: true, userId: true, status: true, progress: true },
+    select: { id: true, sopId: true, userId: true, status: true, progress: true, sop: { select: { sopType: true } } },
   });
   if (!assignment || assignment.userId !== u.id) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+  // Nor is a checklist reopened here: its completion came from a run, and
+  // undoing an acknowledgement must not erase that run's compliance record.
+  if (assignment.sop.sopType === "CHECKLIST") {
+    return NextResponse.json({ error: "A checklist is completed by running it" }, { status: 400 });
   }
   if (assignment.status !== "COMPLETED") {
     return NextResponse.json({ assignment, alreadyOpen: true });
