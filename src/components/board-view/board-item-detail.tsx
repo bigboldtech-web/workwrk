@@ -36,10 +36,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } fr
 import { surviving, type MentionRef } from "@/lib/mention-token";
 import {
   Ban, CalendarDays, CalendarPlus, Check, ClipboardList, Clock, Eye, Flag, GitBranch,
-  Hourglass, Link2, Paperclip, Play, Plus, Search, Square, Tag, Target, UserPlus,
+  Hourglass, Link2, Paperclip, Play, Plus, Search, Square, Tag, Target, UserPlus, Workflow,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { BoardItemRow, StatusOption } from "@/lib/board-items-shared";
+import { isDoneStatus } from "@/lib/board-items-shared";
 import type { RecurrenceRule } from "@/lib/recurrence";
 import type { FieldDef } from "@/lib/field-catalog";
 import type { ItemRole } from "@/lib/item-role";
@@ -345,6 +346,16 @@ export function BoardItemDetail({
   const [depCount, setDepCount] = useState<number | null>(null);
   // How many tasks this one waits on are not done: the "Blocked" word.
   const [blockedBy, setBlockedBy] = useState(0);
+  // Both are reported by the Dependencies section after it loads. Another
+  // task in the same host (the Inbox swaps tasks without remounting): the
+  // last task's answers go at once, never painted beside this one. Derived
+  // during render, React's pattern for state that follows a prop.
+  const [depsFor, setDepsFor] = useState(item.id);
+  if (depsFor !== item.id) {
+    setDepsFor(item.id);
+    setDepCount(null);
+    setBlockedBy(0);
+  }
   // The trail reads again once an assignee change has SAVED (settleTrailAssignees).
   // Derived during render, React's pattern for state that follows a prop.
   const trailSig = trailAssigneeSignature(item);
@@ -390,7 +401,7 @@ export function BoardItemDetail({
     !showSubtasks && mayAddSubtasks ? { key: "subtasks", icon: GitBranch, label: "Add subtask", onClick: () => reveal("subtasks") } : null,
     !showChecklist ? { key: "checklist", icon: ClipboardList, label: "Add checklist", onClick: () => reveal("checklist") } : null,
     !showRelated ? { key: "related", icon: Paperclip, label: "Attach file", onClick: () => reveal("related") } : null,
-    !showDependencies ? { key: "dependencies", icon: Hourglass, label: "Add dependency", onClick: () => reveal("dependencies") } : null,
+    !showDependencies ? { key: "dependencies", icon: Workflow, label: "Add dependency", onClick: () => reveal("dependencies") } : null,
   ].filter((r): r is { key: string; icon: LucideIcon; label: string; onClick: () => void } => r !== null);
 
   // The column is applied by TaskDetailBody, which wraps this AND the three
@@ -561,7 +572,8 @@ export function BoardItemDetail({
           itemId={item.id}
           canEdit={canEdit}
           onOpenItem={onOpenItem}
-          refreshKey={`${item.status ?? ""}:${refreshToken}`}
+          done={isDoneStatus(statusOptions, item.status)}
+          refreshKey={String(refreshToken)}
           onCountChange={setDepCount}
           onBlockedChange={setBlockedBy}
           autoOpen={revealed.has("dependencies")}
@@ -691,7 +703,7 @@ function FieldControl({
           <StatusField value={item.status} statuses={statusOptions} canEdit={canEdit} isFull={canManageList} listSlug={listSlug} onChange={(v) => onPatch({ status: v })} />
           {blockedBy > 0 ? (
             <span
-              className="text-sm font-medium text-[var(--os-warning-text)]"
+              className="text-sm font-medium text-warning-text"
               title={blockedBy === 1 ? "Waiting on a task that isn't done yet" : `Waiting on ${blockedBy} tasks that aren't done yet`}
             >
               Blocked

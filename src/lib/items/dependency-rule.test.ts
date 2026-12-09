@@ -5,6 +5,7 @@ import {
   dependencyEdgesWithin,
   blockedMessage,
   DependencyRefusal,
+  listArchived,
   stillBlocking,
   unfinishedBlockersOf,
   wouldLoop,
@@ -21,7 +22,14 @@ const SET: StatusOption[] = [
 
 interface Link { organizationId: string; sourceType: string; sourceId: string; targetType: string; targetId: string; relationKind: string }
 interface Task { id: string; organizationId: string; status: string | null; boardId: string; archivedAt: Date | null }
-interface List { id: string; organizationId: string; statuses: unknown; archivedAt: Date | null }
+interface List {
+  id: string;
+  organizationId: string;
+  statuses: unknown;
+  archivedAt: Date | null;
+  space?: { archivedAt: Date | null } | null;
+  folder?: { archivedAt: Date | null } | null;
+}
 
 /** An in-memory stand-in for the three tables the rule reads, honouring the filters it sends. */
 function fakeDb(links: Link[], tasks: Task[], lists: List[]) {
@@ -113,6 +121,18 @@ describe("stillBlocking", () => {
   });
 });
 
+describe("listArchived", () => {
+  it("a List is out when it, its Space or its Folder is archived; a missing Space or Folder is not archived", () => {
+    const at = new Date();
+    expect(listArchived({ archivedAt: null })).toBe(false);
+    expect(listArchived({ archivedAt: null, space: null, folder: null })).toBe(false);
+    expect(listArchived({ archivedAt: null, space: { archivedAt: null }, folder: { archivedAt: null } })).toBe(false);
+    expect(listArchived({ archivedAt: at })).toBe(true);
+    expect(listArchived({ archivedAt: null, space: { archivedAt: at } })).toBe(true);
+    expect(listArchived({ archivedAt: null, space: { archivedAt: null }, folder: { archivedAt: at } })).toBe(true);
+  });
+});
+
 describe("unfinishedBlockersOf / assertNotBlocked", () => {
   it("maps each waiting task to its blockers that are not done", async () => {
     const { db } = fakeDb(
@@ -122,6 +142,17 @@ describe("unfinishedBlockersOf / assertNotBlocked", () => {
     );
     const out = await unfinishedBlockersOf(db, ORG, ["A", "D"]);
     expect(Object.fromEntries(out)).toEqual({ A: ["B"] });
+  });
+
+  it("a blocker in a List whose Space or Folder is archived holds nothing up", async () => {
+    const inSpace: List = { id: "LS", organizationId: ORG, statuses: SET, archivedAt: null, space: { archivedAt: new Date() }, folder: null };
+    const inFolder: List = { id: "LF", organizationId: ORG, statuses: SET, archivedAt: null, space: { archivedAt: null }, folder: { archivedAt: new Date() } };
+    const { db } = fakeDb(
+      [waits("A", "B"), waits("A", "C"), waits("A", "D")],
+      [task("A", "TO_DO"), task("B", "TO_DO", { boardId: "LS" }), task("C", "TO_DO", { boardId: "LF" }), task("D", "TO_DO")],
+      [LIST, inSpace, inFolder],
+    );
+    expect(Object.fromEntries(await unfinishedBlockersOf(db, ORG, ["A"]))).toEqual({ A: ["D"] });
   });
 
   it("a deleted blocker (no row) and another workspace's link hold nothing up", async () => {

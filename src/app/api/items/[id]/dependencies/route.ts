@@ -3,9 +3,9 @@
 // GET              the tasks it waits on and the tasks waiting on it, as the
 //                  viewer may see them (others counted, never named), and
 //                  how many it waits on that are not done.
-// GET ?pick=1&q=   tasks the viewer may pick: with no q, the newest in this
-//                  task's List; with one, a title search across the Lists
-//                  they can open.
+// GET ?pick=1&q=   tasks the viewer may pick: with no q (or one letter), the
+//                  newest in the List they reached this task through; from
+//                  two letters, a title search across the Lists they can open.
 // POST { side: "waiting_on" | "blocking", taskId }
 //                  this task waits on taskId, or taskId waits on this task.
 //
@@ -37,7 +37,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if ("error" in gate) return gate.error;
   const url = new URL(req.url);
   if (url.searchParams.get("pick") === "1") {
-    const candidates = await searchDependencyCandidates(c, { id: gate.item.id, boardId: gate.item.boardId }, url.searchParams.get("q") ?? "");
+    // A reader who holds the task only through a linked List browses that
+    // List, never the home they are not shown.
+    const browseList = gate.viaLinkedList?.id ?? gate.item.boardId;
+    const candidates = await searchDependencyCandidates(c, { id: gate.item.id, boardId: browseList }, url.searchParams.get("q") ?? "");
     return NextResponse.json({ candidates }, { headers: noStore });
   }
   const deps = await listDependencies(c, gate.item.id);

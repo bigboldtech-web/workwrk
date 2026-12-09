@@ -11,13 +11,14 @@
 //               are not done yet, which is what stops this task completing.
 //   Blocking    the tasks waiting on this one.
 //
-// A task the reader cannot open is never named: it shows as "A task you
-// can't open", and one this task waits on can still be removed by someone
-// who may edit this task. Adding opens an inline search (no portal, so it
-// works inside the drawer's dialog): the newest tasks of this List first,
-// then any task the reader can open by title.
+// A task the reader cannot open is never named, nor its state: it shows as
+// "A task you can't open", and can still be removed by someone who may edit
+// either task. Adding opens an inline search (no portal, so it works inside
+// the drawer's dialog): the newest tasks of this List first, then any task
+// the reader can open by title.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLayer } from "@/components/layout/os/shell-context";
 import { useRouter } from "next/navigation";
 import { Check, CircleAlert, Lock, Plus, Search, X } from "lucide-react";
 import { Dots } from "@/components/ui/dots";
@@ -32,15 +33,22 @@ interface DepRow {
   statusColor: string | null;
   done: boolean;
   listName: string;
-  /** Can edit on the task that waits (the server's answer). */
+  /** Can edit on either task (the server's answer). */
+  canRemove: boolean;
+}
+
+/** A task the reader cannot open: never named, never its state. */
+interface HiddenRow {
+  linkId: string;
   canRemove: boolean;
 }
 
 interface DepList {
   waitingOn: DepRow[];
   blocking: DepRow[];
-  hiddenWaitingOn: Array<{ linkId: string; done: boolean; canRemove: boolean }>;
-  hiddenBlocking: number;
+  hiddenWaitingOn: HiddenRow[];
+  hiddenBlocking: HiddenRow[];
+  /** Tasks this one waits on that are not done, whatever this task's status. */
   unfinished: number;
 }
 
@@ -62,7 +70,10 @@ interface Props {
   canEdit: boolean;
   /** Opens a task in the same host (the drawer navigates, the page routes). */
   onOpenItem?: (itemId: string) => void;
-  /** Reloads when this changes (the task saved). */
+  /** This task's status, as shown now, is in its done group: nothing holds
+   *  it up any more, so no "Blocked" (a reopen shows it again at once). */
+  done?: boolean;
+  /** Reloads when this changes (the host's poll). */
   refreshKey?: string;
   /** How many dependencies show, so the detail can hide an empty section. */
   onCountChange?: (n: number) => void;
@@ -72,7 +83,7 @@ interface Props {
   autoOpen?: boolean;
 }
 
-export function TaskDependencies({ itemId, canEdit, onOpenItem, refreshKey, onCountChange, onBlockedChange, autoOpen = false }: Props) {
+export function TaskDependencies({ itemId, canEdit, onOpenItem, done = false, refreshKey, onCountChange, onBlockedChange, autoOpen = false }: Props) {
   const router = useRouter();
   // A host without an in-place opener (none passed) opens the task's page.
   const openTask = onOpenItem ?? ((id: string) => router.push(sectionHrefNow(`/item/${id}`)));
@@ -124,10 +135,15 @@ export function TaskDependencies({ itemId, canEdit, onOpenItem, refreshKey, onCo
   }, [itemId, refreshKey, tick]);
 
   // A blocker finished in another tab or by someone else says nothing to
-  // this task: read again when the person comes back to the window.
+  // this task: read again when the person comes back to the window. Focus
+  // and visibilitychange both fire on one return, and a person flicking
+  // between windows returns often, so at most once in 15 seconds.
   useEffect(() => {
+    let lastAt = Date.now();
     const again = () => {
-      if (document.visibilityState === "visible") reload();
+      if (document.visibilityState !== "visible" || Date.now() - lastAt < 15_000) return;
+      lastAt = Date.now();
+      reload();
     };
     window.addEventListener("focus", again);
     document.addEventListener("visibilitychange", again);
@@ -137,14 +153,14 @@ export function TaskDependencies({ itemId, canEdit, onOpenItem, refreshKey, onCo
     };
   }, [reload]);
 
+  // What holds this task up, as it stands NOW: none once it shows as done.
+  const blockedBy = deps && !done ? deps.unfinished : 0;
   useEffect(() => {
-    if (!deps) {
-      onBlockedChange?.(0);
-      return;
-    }
-    onCountChange?.(deps.waitingOn.length + deps.hiddenWaitingOn.length + deps.blocking.length + deps.hiddenBlocking);
-    onBlockedChange?.(deps.unfinished);
-  }, [deps, onCountChange, onBlockedChange]);
+    onBlockedChange?.(blockedBy);
+  }, [blockedBy, onBlockedChange]);
+  useEffect(() => {
+    if (deps) onCountChange?.(deps.waitingOn.length + deps.hiddenWaitingOn.length + deps.blocking.length + deps.hiddenBlocking.length);
+  }, [deps, onCountChange]);
 
   const add = async (side: Side, taskId: string): Promise<boolean> => {
     setError(null);
@@ -188,15 +204,24 @@ export function TaskDependencies({ itemId, canEdit, onOpenItem, refreshKey, onCo
     <div>
       <h3 className="mb-2 flex items-center gap-2 text-xs uppercase tracking-wide text-ink-2">Dependencies</h3>
       {deps === null ? (
-        error ? null : <div className="py-1"><Dots variant="pending" label="Loading dependencies" className="text-ink-3" /></div>
+        error ? (
+          <p role="alert" className="flex items-center gap-2 text-xs text-danger-text">
+            {error}
+            <button type="button" onClick={reload} className="rounded px-1.5 py-0.5 font-medium text-ink-2 hover:bg-hover hover:text-ink">
+              Try again
+            </button>
+          </p>
+        ) : (
+          <div className="py-1"><Dots variant="pending" label="Loading dependencies" className="text-ink-3" /></div>
+        )
       ) : (
         <div className="space-y-4">
-          {deps.unfinished > 0 ? (
-            <p role="status" className="flex items-start gap-2 rounded-md bg-[var(--os-warning-bg)] px-3 py-2 text-sm text-[var(--os-warning-text)]">
+          {blockedBy > 0 ? (
+            <p role="status" className="flex items-start gap-2 rounded-md bg-warning-bg px-3 py-2 text-sm text-warning-text">
               <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              {deps.unfinished === 1
+              {blockedBy === 1
                 ? "Blocked: this task can't be completed until the task it's waiting on is done."
-                : `Blocked: this task can't be completed until the ${deps.unfinished} tasks it's waiting on are done.`}
+                : `Blocked: this task can't be completed until the ${blockedBy} tasks it's waiting on are done.`}
             </p>
           ) : null}
           <Group
@@ -204,7 +229,6 @@ export function TaskDependencies({ itemId, canEdit, onOpenItem, refreshKey, onCo
             hint="Tasks that must be done before this one can be completed."
             rows={deps.waitingOn}
             hidden={deps.hiddenWaitingOn}
-            hiddenCount={0}
             canEdit={canEdit}
             busyLink={busyLink}
             onOpenItem={openTask}
@@ -221,8 +245,7 @@ export function TaskDependencies({ itemId, canEdit, onOpenItem, refreshKey, onCo
             title="Blocking"
             hint="Tasks that can't be completed until this one is done."
             rows={deps.blocking}
-            hidden={[]}
-            hiddenCount={deps.hiddenBlocking}
+            hidden={deps.hiddenBlocking}
             canEdit={canEdit}
             busyLink={busyLink}
             onOpenItem={openTask}
@@ -237,7 +260,7 @@ export function TaskDependencies({ itemId, canEdit, onOpenItem, refreshKey, onCo
           />
         </div>
       )}
-      {error ? <p role="alert" className="mt-1.5 text-xs text-red-500">{error}</p> : null}
+      {error && deps !== null ? <p role="alert" className="mt-1.5 text-xs text-danger-text">{error}</p> : null}
     </div>
   );
 }
@@ -247,7 +270,6 @@ function Group({
   hint,
   rows,
   hidden,
-  hiddenCount,
   canEdit,
   busyLink,
   onOpenItem,
@@ -263,10 +285,8 @@ function Group({
   title: string;
   hint: string;
   rows: DepRow[];
-  /** "Waiting on" tasks the reader cannot open: each removable by an editor of this task. */
-  hidden: Array<{ linkId: string; done: boolean; canRemove: boolean }>;
-  /** "Blocking" tasks the reader cannot open: a count only. */
-  hiddenCount: number;
+  /** Tasks the reader cannot open: each removable by an editor of either task. */
+  hidden: HiddenRow[];
   canEdit: boolean;
   busyLink: string | null;
   onOpenItem?: (itemId: string) => void;
@@ -279,13 +299,23 @@ function Group({
   excludeIds: Set<string>;
   addLabel: string;
 }) {
-  const empty = rows.length === 0 && hidden.length === 0 && hiddenCount === 0;
+  const empty = rows.length === 0 && hidden.length === 0;
+  // The search closed: focus goes back to this group's Add, not to the page
+  // (unless the person already moved it somewhere).
+  const addRef = useRef<HTMLButtonElement>(null);
+  const wasPicking = useRef(picking);
+  useEffect(() => {
+    const focusLost = document.activeElement === null || document.activeElement === document.body;
+    if (wasPicking.current && !picking && focusLost) addRef.current?.focus();
+    wasPicking.current = picking;
+  }, [picking]);
   return (
     <div>
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <h4 className="text-sm font-medium text-ink">{title}</h4>
         {canEdit && !picking ? (
           <button
+            ref={addRef}
             type="button"
             onClick={onPick}
             className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-ink-2 hover:bg-hover hover:text-ink"
@@ -308,9 +338,9 @@ function Group({
                 className="flex min-w-0 flex-1 items-center gap-2 py-2 pl-3 pr-2 text-left hover:bg-hover"
               >
                 {r.done ? (
-                  <Check className="h-3.5 w-3.5 shrink-0 text-[var(--os-success-text)]" aria-label="Done" />
+                  <Check className="h-3.5 w-3.5 shrink-0 text-success-text" aria-label="Done" />
                 ) : (
-                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: r.statusColor ?? "var(--os-ink-3)" }} aria-hidden="true" />
+                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: r.statusColor ?? "var(--color-ink-3)" }} aria-hidden="true" />
                 )}
                 <span className={`min-w-0 flex-1 truncate text-base ${r.done ? "text-ink-3 line-through" : "text-ink"}`}>{r.title}</span>
                 {r.listName ? <span className="hidden max-w-[140px] shrink-0 truncate text-xs text-ink-3 sm:inline">in {r.listName}</span> : null}
@@ -331,19 +361,12 @@ function Group({
               <span className="flex min-w-0 flex-1 items-center gap-2 py-2 pl-3 pr-2 text-base text-ink-3">
                 <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span className="flex-1 truncate">A task you can&apos;t open</span>
-                <span className="shrink-0 text-xs">{h.done ? "Done" : "Not done"}</span>
               </span>
               {h.canRemove ? (
                 <RemoveButton busy={busyLink === h.linkId} label="Remove the task you can't open" onClick={() => void onRemove(h.linkId)} />
               ) : null}
             </li>
           ))}
-          {hiddenCount > 0 ? (
-            <li className="flex items-center gap-2 py-2 pl-3 pr-3 text-base text-ink-3">
-              <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              {hiddenCount === 1 ? "A task you can't open" : `${hiddenCount} tasks you can't open`}
-            </li>
-          ) : null}
         </ul>
       ) : null}
       {picking ? <DependencyPicker itemId={itemId} excludeIds={excludeIds} onAdd={onAdd} onClose={onClosePick} label={addLabel} /> : null}
@@ -357,7 +380,7 @@ function RemoveButton({ busy, label, onClick }: { busy: boolean; label: string; 
       type="button"
       onClick={onClick}
       disabled={busy}
-      className="mr-1.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-ink-3 opacity-0 transition-opacity hover:bg-hover hover:text-red-500 focus-visible:opacity-100 group-hover/dep:opacity-100 disabled:opacity-100"
+      className="mr-1.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-ink-3 opacity-0 transition-opacity hover:bg-hover hover:text-danger-text focus-visible:opacity-100 group-hover/dep:opacity-100 disabled:opacity-100"
       aria-label={label}
       title="Remove"
     >
@@ -387,33 +410,42 @@ function DependencyPicker({
   const [rowsFor, setRowsFor] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Esc closes the search wherever focus is in it (a result, the X), never
+  // the task behind it: the search is the top layer, as Picker does.
+  useLayer(true, { kind: "popover", close: onClose });
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
 
+  // The server searches by title from two letters (one matches nearly
+  // everything); below that it lists this List's newest, which one letter
+  // narrows here.
+  const typed = query.trim();
+  const sent = typed.length >= 2 ? typed : "";
   useEffect(() => {
     let live = true;
     const t = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/items/${encodeURIComponent(itemId)}/dependencies?pick=1&q=${encodeURIComponent(query.trim())}`, { cache: "no-store" });
+        const res = await fetch(`/api/items/${encodeURIComponent(itemId)}/dependencies?pick=1&q=${encodeURIComponent(sent)}`, { cache: "no-store" });
         const data = await res.json().catch(() => null);
         if (!live) return;
         setRows(res.ok && Array.isArray(data?.candidates) ? (data.candidates as Candidate[]) : []);
-        setRowsFor(query.trim());
+        setRowsFor(sent);
       } catch {
         if (!live) return;
         setRows([]);
-        setRowsFor(query.trim());
+        setRowsFor(sent);
       }
-    }, query ? 200 : 0);
+    }, sent ? 200 : 0);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [itemId, query]);
+  }, [itemId, sent]);
 
-  const shown = (rows ?? []).filter((r) => !excludeIds.has(r.id));
+  const letter = typed.length === 1 ? typed.toLowerCase() : "";
+  const shown = (rows ?? []).filter((r) => !excludeIds.has(r.id) && (!letter || r.title.toLowerCase().includes(letter)));
 
   const pick = async (id: string) => {
     if (adding) return;
@@ -424,7 +456,7 @@ function DependencyPicker({
   };
 
   return (
-    <div className="mt-1.5 rounded-lg border border-line bg-surface">
+    <div className="mt-1.5 rounded-lg border border-line bg-raised">
       <div className="flex items-center gap-2 border-b border-line-soft px-3 py-2">
         <Search className="h-3.5 w-3.5 shrink-0 text-ink-3" aria-hidden="true" />
         <input
@@ -438,7 +470,7 @@ function DependencyPicker({
               e.stopPropagation();
               onClose();
             }
-            if (e.key === "Enter" && shown[0] && rowsFor === query.trim()) {
+            if (e.key === "Enter" && shown[0] && rowsFor === sent) {
               e.preventDefault();
               void pick(shown[0].id);
             }
@@ -451,21 +483,21 @@ function DependencyPicker({
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
-      <ul className="max-h-64 overflow-y-auto py-1" role="listbox" aria-label="Tasks">
+      <ul className="max-h-64 overflow-y-auto py-1" aria-label="Matching tasks">
         {rows === null ? (
           <li className="px-3 py-2"><Dots variant="pending" label="Searching" className="text-ink-3" /></li>
         ) : shown.length === 0 ? (
-          <li className="px-3 py-2 text-sm text-ink-3">{query.trim() ? "No tasks match." : "Type to search your tasks."}</li>
+          <li className="px-3 py-2 text-sm text-ink-3">{typed ? "No tasks match." : "Type to search your tasks."}</li>
         ) : (
           shown.map((c) => (
-            <li key={c.id} role="option" aria-selected={false}>
+            <li key={c.id}>
               <button
                 type="button"
                 onClick={() => void pick(c.id)}
                 disabled={adding !== null}
                 className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-hover disabled:opacity-60"
               >
-                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: c.statusColor ?? "var(--os-ink-3)" }} aria-hidden="true" />
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: c.statusColor ?? "var(--color-ink-3)" }} aria-hidden="true" />
                 <span className={`min-w-0 flex-1 truncate text-base ${c.done ? "text-ink-3 line-through" : "text-ink"}`}>{c.title}</span>
                 {c.listName ? <span className="max-w-[160px] shrink-0 truncate text-xs text-ink-3">{c.listName}</span> : null}
                 {adding === c.id ? <Dots variant="pending" label="Adding" className="shrink-0 text-ink-3" /> : null}

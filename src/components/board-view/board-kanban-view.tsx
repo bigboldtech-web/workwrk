@@ -27,6 +27,7 @@ import { BulkActionBar } from "./bulk-action-bar";
 import { type ContextMenuHandle } from "@/components/layout/os/more-portal";
 import { useConfirm } from "@/components/ui/dialog-provider";
 import { accessMessage } from "@/lib/access-message";
+import { BLOCKED_CODE } from "@/lib/items/dependency-rule";
 import {
   assignedRowEditable,
   boardStatusFor,
@@ -228,35 +229,56 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
   // the others stay visible, unchanged and selected, and are named in the
   // error banner for a retry.
   const runBulk = useCallback(async (ids: string[], patch: Record<string, unknown>): Promise<{ succeeded: string[]; failed: string[]; reasons: string[] }> => {
+    type Answer = { id: string; ok: boolean; reason?: string };
+    const BATCH = 10;
+    const pass = async (list: string[]): Promise<Answer[]> => {
+      const out: Answer[] = [];
+      for (let i = 0; i < list.length; i += BATCH) {
+        const batch = list.slice(i, i + BATCH);
+        out.push(...(await Promise.all(
+          batch.map(async (id): Promise<Answer> => {
+            try {
+              const res = await fetch(`/api/items/${id}`, {
+                method: "PATCH",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ ...patch, contextBoardId: boardId }),
+              });
+              if (res.ok) return { id, ok: true };
+              const data = (await res.json().catch(() => null)) as { error?: unknown; code?: unknown } | null;
+              // A completion held up by dependencies is told apart by its code
+              // (its `error` is the sentence), for the retry and the banner.
+              if (data?.code === BLOCKED_CODE) return { id, ok: false, reason: "blocked" };
+              return { id, ok: false, reason: typeof data?.error === "string" ? data.error : undefined };
+            } catch {
+              // Network failure: this card is unchanged and stays selected.
+              return { id, ok: false };
+            }
+          }),
+        )));
+      }
+      return out;
+    };
+    // Cards go ten at a time, so a card waiting on another card of the same
+    // selection can be sent before that one lands, and be refused. Those are
+    // sent again after each pass that landed something, until a pass lands
+    // nothing: a chain finishes in order, and one waiting on a task outside
+    // the selection is refused once more and named.
+    const last = new Map<string, Answer>();
+    let toSend = ids;
+    while (toSend.length > 0) {
+      const answers = await pass(toSend);
+      for (const a of answers) last.set(a.id, a);
+      toSend = answers.some((a) => a.ok) ? answers.filter((a) => !a.ok && a.reason === "blocked").map((a) => a.id) : [];
+    }
     const succeeded: string[] = [];
     const failed: string[] = [];
     const reasons: string[] = [];
-    const BATCH = 10;
-    for (let i = 0; i < ids.length; i += BATCH) {
-      const batch = ids.slice(i, i + BATCH);
-      const answers = await Promise.all(
-        batch.map(async (id) => {
-          try {
-            const res = await fetch(`/api/items/${id}`, {
-              method: "PATCH",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ ...patch, contextBoardId: boardId }),
-            });
-            if (res.ok) return { id, ok: true as const };
-            const data = (await res.json().catch(() => null)) as { error?: unknown } | null;
-            return { id, ok: false as const, reason: typeof data?.error === "string" ? data.error : undefined };
-          } catch {
-            // Network failure: this card is unchanged and stays selected.
-            return { id, ok: false as const, reason: undefined };
-          }
-        }),
-      );
-      for (const a of answers) {
-        if (a.ok) succeeded.push(a.id);
-        else {
-          failed.push(a.id);
-          if (a.reason) reasons.push(a.reason);
-        }
+    for (const id of ids) {
+      const a = last.get(id);
+      if (a?.ok) succeeded.push(id);
+      else {
+        failed.push(id);
+        if (a?.reason) reasons.push(a.reason);
       }
     }
     return { succeeded, failed, reasons };
@@ -792,10 +814,12 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
                   e.stopPropagation();
                   setHoverColumn(status);
                   // Over the column's name: the top. A column scrolled down
-                  // scrolls back up, so the drop line (and where the card
-                  // lands) is in view.
+                  // jumps back up, so the drop line (and where the card
+                  // lands) is in view. At once, not smoothly: dragover fires
+                  // every few milliseconds and would restart a smooth scroll
+                  // each time.
                   const cardsBox = e.currentTarget.nextElementSibling;
-                  if (cardsBox instanceof HTMLElement && cardsBox.scrollTop > 0) cardsBox.scrollTo({ top: 0, behavior: "smooth" });
+                  if (cardsBox instanceof HTMLElement && cardsBox.scrollTop > 0) cardsBox.scrollTop = 0;
                   showDrop(status, 0);
                 }}
               >
@@ -820,9 +844,13 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
 
               {/* The cards scroll here. The padding keeps a selected card's
                   ring and the drop line above the first card inside the
-                  scroll edge, which would clip them. */}
+                  scroll edge, which would clip them. While cards are
+                  selected the bulk bar floats over the bottom of the
+                  screen, so every column can scroll its end out from under
+                  it. */}
               <div
                 className="relative -mx-1 min-h-[40px] flex-1 space-y-2 overflow-y-auto px-1 pt-1.5 pb-1"
+                style={selected.size > 0 ? { paddingBottom: "4.5rem" } : undefined}
                 onDragOver={(e) => {
                   if (!canEdit || !dragId) return;
                   e.preventDefault();

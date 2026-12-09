@@ -11,10 +11,11 @@
 // dependency kinds, so this module is the only writer.
 //
 // WHO MAY ADD ONE. A dependency restricts the WAITING task (it cannot be
-// completed), so adding or removing one is an edit of that task: Can edit on
-// the waiting task, Can view on the other, the placement rule every link
-// follows (linkWriteRefusalFor). Someone who can only view a task can never
-// stop it being completed.
+// completed), so adding one is an edit of that task: Can edit on the waiting
+// task, Can view on the other, the placement rule every link follows
+// (linkWriteRefusalFor). Someone who can only view a task can never stop it
+// being completed. Removing one needs Can edit on EITHER task, so the editors
+// of a task can always clear what waits on it.
 //
 // THE RULE. A task whose status would cross from not done into its List's
 // done group (isDoneStatus, the product's one done rule; completionStep's
@@ -45,8 +46,10 @@ export const BLOCKED_CODE = "blocked_by_dependencies" as const;
 /** At most this many tasks one task waits on, and this many it blocks. */
 export const MAX_DEPENDENCIES = 50;
 
-/** How far the loop check walks before it refuses rather than guess. */
-const MAX_WALK = 5000;
+/** How far the loop check walks (tasks, and chain depth: one query per
+ *  level, under the workspace's lock) before it refuses rather than guess. */
+const MAX_WALK = 2000;
+const MAX_DEPTH = 100;
 
 type Db = Pick<Prisma.TransactionClient, "entityLink" | "item" | "board">;
 
@@ -69,10 +72,27 @@ export class DependencyRefusal extends Error {
   }
 }
 
+/** The List columns the rule reads: its statuses, and whether it, its
+ *  Space or its Folder is archived (archiving a Space or a Folder does not
+ *  archive its Lists, and their tasks leave every view all the same). */
+export const LIST_RULE_SELECT = {
+  id: true,
+  statuses: true,
+  archivedAt: true,
+  space: { select: { archivedAt: true } },
+  folder: { select: { archivedAt: true } },
+} as const;
+
+/** A List row read with LIST_RULE_SELECT is archived, or sits in an archived Space or Folder (pure). */
+export function listArchived(b: { archivedAt: Date | null; space?: { archivedAt: Date | null } | null; folder?: { archivedAt: Date | null } | null }): boolean {
+  return b.archivedAt !== null || (b.space?.archivedAt ?? null) !== null || (b.folder?.archivedAt ?? null) !== null;
+}
+
 /**
  * Of the blockers given, the ids that still hold their waiter up (pure): a
  * blocker that is missing (deleted), archived, or in an archived or missing
- * List does not; one whose status is in its own List's done group does not.
+ * List (or a List in an archived Space or Folder) does not; one whose status
+ * is in its own List's done group does not.
  */
 export function stillBlocking(
   blockers: ReadonlyArray<{ id: string; status: string | null; boardId: string; archivedAt: Date | null }>,
@@ -113,9 +133,9 @@ export async function unfinishedBlockersOf(
   });
   const boards = await db.board.findMany({
     where: { organizationId, id: { in: [...new Set(blockers.map((b) => b.boardId))] } },
-    select: { id: true, statuses: true, archivedAt: true },
+    select: LIST_RULE_SELECT,
   });
-  const lists = new Map(boards.map((b) => [b.id, { statuses: getBoardStatuses(b), archived: b.archivedAt !== null }] as const));
+  const lists = new Map(boards.map((b) => [b.id, { statuses: getBoardStatuses(b), archived: listArchived(b) }] as const));
   const open = stillBlocking(blockers, lists);
   for (const l of links) {
     if (!open.has(l.targetId)) continue;
@@ -148,13 +168,14 @@ export async function assertNotBlocked(
  * Whether "waiter waits on blocker" would close a loop: true when the blocker
  * already waits, directly or through others, on the waiter. Walks the
  * WAITING_ON links out of the blocker, one query per level. A walk past
- * MAX_WALK tasks answers true (refuse) rather than guess.
+ * MAX_WALK tasks or MAX_DEPTH levels answers true (refuse) rather than guess.
  */
 export async function wouldLoop(db: Db, organizationId: string, waiterId: string, blockerId: string): Promise<boolean> {
   if (waiterId === blockerId) return true;
   const seen = new Set<string>([blockerId]);
   let frontier = [blockerId];
-  while (frontier.length > 0) {
+  for (let depth = 0; frontier.length > 0; depth += 1) {
+    if (depth >= MAX_DEPTH) return true;
     const next = await db.entityLink.findMany({
       where: {
         organizationId,

@@ -15,8 +15,6 @@ import { useTaskDraft } from "@/hooks/use-task-draft";
 import type { UseTask } from "@/hooks/use-task";
 import { relativeTime, type LocalePrefs } from "@/lib/item-date";
 import { accessMessage } from "@/lib/access-message";
-import { BLOCKED_CODE } from "@/lib/items/dependency-rule";
-import { useOsToast } from "@/components/layout/os/toast";
 import { DEFAULT_STATUS_OPTIONS } from "@/lib/board-items-shared";
 import { rankOf } from "@/lib/item-role";
 
@@ -61,26 +59,6 @@ export function TaskDetailBody({
   missingView,
 }: TaskDetailBodyProps) {
   const { item, board, decision, breadcrumb, watcherIds, listOwner, context, loading, error, errorDetail, missing, patch, reload, refreshToken } = task;
-  const { toast } = useOsToast();
-  // Every edit saves through `patch`; a refused one snaps back. The one
-  // refusal a person cannot work out from the snap is a completion held up
-  // by dependencies (src/lib/items/dependency-rule.ts), so it says why.
-  // patch's OWN promise is returned: the description's save queue and its
-  // saved-value handshake await it (DescriptionField, autosave-field.ts), and
-  // a wrapper that resolved at once lost words typed during a save.
-  const patchAndExplain = useCallback(
-    (b: DetailPatch, o?: Partial<NonNullable<typeof item>>) => {
-      const pending = patch(b, o);
-      void pending.then((r) => {
-        const body = (r.payload ?? null) as { code?: unknown } | null;
-        if (!r.ok && r.status === 409 && body?.code === BLOCKED_CODE) {
-          toast(accessMessage(body, "This task is waiting on tasks that aren't done yet."), { tone: "danger", key: "task-blocked" });
-        }
-      });
-      return pending;
-    },
-    [patch, toast],
-  );
 
   // The three dirty fields, lifted here so one flush covers all of them.
   const [drafts, setDrafts] = useState<{ title?: string; description?: string; comment?: string }>({});
@@ -336,7 +314,7 @@ export function TaskDetailBody({
         currentUserId={currentUserId}
         customFields={board?.fields ?? []}
         statusOptions={statuses}
-        onPatch={patchAndExplain as (b: DetailPatch, o?: Partial<typeof item>) => Promise<unknown>}
+        onPatch={patch as (b: DetailPatch, o?: Partial<typeof item>) => void}
         host={host}
         deepLinkCommentId={deepLinkCommentId}
         onDeepLinkResolved={onDeepLinkResolved}
