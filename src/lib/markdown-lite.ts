@@ -29,7 +29,10 @@ export type InlineNode =
 export type BlockNode =
   | { type: "paragraph"; content: InlineNode[] }
   | { type: "bullets"; items: InlineNode[][] }
-  | { type: "numbers"; items: InlineNode[][]; start: number };
+  | { type: "numbers"; items: InlineNode[][]; start: number }
+  /** Empty lines a person typed between two blocks, shown as that many
+   *  empty lines. Never first or last: leading and trailing ones are dropped. */
+  | { type: "blank"; lines: number };
 
 /** Only http(s) and mailto survive; everything else renders as plain text. */
 export function safeHref(raw: string): string | null {
@@ -123,7 +126,11 @@ const NUMBER_RE = /^\s*(\d{1,3})[.)]\s+(.*)$/;
  * Parse a whole description or comment body into blocks.
  *
  * Consecutive non-empty lines stay in one paragraph with their line breaks
- * preserved, because that is what a person who typed plain text meant.
+ * preserved, because that is what a person who typed plain text meant. And
+ * the empty lines between blocks are kept too, as a "blank" block counting
+ * them: a person who pressed Enter twice to set a section apart sees the
+ * gap they typed, not two blocks pressed together (the IT team's report of
+ * 2026-12-09: "cannot add blank/empty lines").
  */
 export function parseMarkdownLite(source: string): BlockNode[] {
   const lines = (source ?? "").replace(/\r\n?/g, "\n").split("\n");
@@ -132,6 +139,9 @@ export function parseMarkdownLite(source: string): BlockNode[] {
   let bullets: string[] = [];
   let numbers: string[] = [];
   let numberStart = 1;
+  // Empty lines seen since the last block, written out only when another
+  // block follows, so leading and trailing ones never render.
+  let blankRun = 0;
 
   const flushPara = () => {
     if (!para.length) return;
@@ -162,7 +172,14 @@ export function parseMarkdownLite(source: string): BlockNode[] {
   for (const line of lines) {
     if (!line.trim()) {
       flushAll();
+      blankRun += 1;
       continue;
+    }
+    if (blankRun > 0) {
+      // Everything before the run was flushed when it began, so the gap
+      // lands between that block and the one this line starts.
+      if (blocks.length > 0) blocks.push({ type: "blank", lines: blankRun });
+      blankRun = 0;
     }
     const b = BULLET_RE.exec(line);
     if (b) {
