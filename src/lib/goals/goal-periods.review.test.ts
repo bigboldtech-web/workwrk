@@ -4,7 +4,7 @@
 // goal-test-db.ts (its locks wait, its statements and iterations are
 // counted), an Admin in one Asia/Kolkata workspace.
 
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { legacyTestSession } from "@/lib/access/test-fixtures";
 
 const { patchSpy, activity } = vi.hoisted(() => ({
@@ -147,7 +147,7 @@ function seedOneTime(id: string) {
   seedRow(db, "kRCheckIn", { id: `${id}-c2`, keyResultId: `${id}-kr`, value: 38, userId: BOSS, createdAt: ist(2026, 10, 10, 12) });
 }
 
-let errors: ReturnType<typeof vi.spyOn>;
+let errors: MockInstance<typeof console.error>;
 
 beforeEach(() => {
   db.reset();

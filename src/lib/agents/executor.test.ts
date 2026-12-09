@@ -7,7 +7,7 @@
 // its own <tool_data> block. The database and the modules around it are the
 // shared doubles in test-fixtures.ts.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/prisma", async () => ({ prisma: (await import("./test-fixtures")).prismaFake }));
 vi.mock("./acting", async () => (await import("./test-fixtures")).actingFake);
@@ -237,6 +237,11 @@ describe("what other people will see", () => {
 // their account made cards, recorded actions and wrote chat lines after the
 // erasure had blanked their chats and cards, and those were kept for good.
 describe("a turn whose run closed under it (review round 4 of Phase 3)", () => {
+  // Each test's spy is taken off after it, so the next closeAfter wraps the
+  // real read and not the last test's spy (vitest 4 hands back that same spy,
+  // which then called itself; vitest 3 stacked every test's close on top).
+  afterEach(() => { vi.restoreAllMocks(); });
+
   /** The run closes (the erasure commits) once this many locked reads were made. */
   function closeAfter(reads: number) {
     const read = prismaFake.$queryRaw;
