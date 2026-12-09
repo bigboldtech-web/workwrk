@@ -52,16 +52,11 @@ function Inline({ nodes, meId, mentionIds }: { nodes: InlineNode[]; meId?: strin
 
 function Block({ block, meId, mentionIds }: { block: BlockNode; meId?: string | null; mentionIds?: Set<string> }): ReactNode {
   if (block.type === "blank") {
-    // One empty line per line typed, each exactly one line of the body's own
-    // height (a <br> in a block takes one line box), so the gap reads the
-    // same as it did in the box it was typed in.
-    return (
-      <>
-        {Array.from({ length: block.lines }, (_, i) => (
-          <div key={i} aria-hidden="true"><br /></div>
-        ))}
-      </>
-    );
+    // As many empty lines as were typed, each exactly one line of the body's
+    // own height (1lh), so the gap reads the same as it did in the box it was
+    // typed in. One element for the whole run: a pasted wall of empty lines
+    // is one div, not thousands.
+    return <div aria-hidden="true" data-blank-lines={block.lines} style={{ height: `${block.lines}lh` }} />;
   }
   if (block.type === "bullets") {
     return (

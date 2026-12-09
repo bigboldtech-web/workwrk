@@ -139,6 +139,19 @@ describe("parseMarkdownLite", () => {
     expect(blocks[1]).toEqual({ type: "blank", lines: 3 });
   });
 
+  it("counts a CRLF blank line as one blank line", () => {
+    expect(parseMarkdownLite("one\r\n\r\ntwo").map((b) => b.type)).toEqual(["paragraph", "blank", "paragraph"]);
+    expect(parseMarkdownLite("one\r\n\r\ntwo")[1]).toEqual({ type: "blank", lines: 1 });
+  });
+
+  it("keeps the gap between two items a person set apart in one list", () => {
+    expect(parseMarkdownLite("- a\n\n- b")).toEqual([
+      { type: "bullets", items: [[{ type: "text", value: "a" }]] },
+      { type: "blank", lines: 1 },
+      { type: "bullets", items: [[{ type: "text", value: "b" }]] },
+    ]);
+  });
+
   it("drops empty lines before the first block and after the last", () => {
     expect(parseMarkdownLite("\n\none\n\n\n")).toEqual([
       { type: "paragraph", content: [{ type: "text", value: "one" }] },
