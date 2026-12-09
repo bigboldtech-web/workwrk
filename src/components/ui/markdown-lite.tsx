@@ -51,6 +51,18 @@ function Inline({ nodes, meId, mentionIds }: { nodes: InlineNode[]; meId?: strin
 }
 
 function Block({ block, meId, mentionIds }: { block: BlockNode; meId?: string | null; mentionIds?: Set<string> }): ReactNode {
+  if (block.type === "blank") {
+    // One empty line per line typed, each exactly one line of the body's own
+    // height (a <br> in a block takes one line box), so the gap reads the
+    // same as it did in the box it was typed in.
+    return (
+      <>
+        {Array.from({ length: block.lines }, (_, i) => (
+          <div key={i} aria-hidden="true"><br /></div>
+        ))}
+      </>
+    );
+  }
   if (block.type === "bullets") {
     return (
       <ul className="my-1 list-disc ps-5 space-y-0.5">
