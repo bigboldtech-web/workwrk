@@ -28,6 +28,7 @@
 
 import { callFromLog, withToolUse, type AiToolCall } from "@/lib/ai/thread";
 import type { RunTone } from "@/lib/automation/run-status";
+import { isSameOriginPath } from "@/lib/nav/same-origin-path";
 import { clampText } from "./clamp";
 import type { TeammateHue } from "./hues";
 import { plainLine } from "./run-view";
@@ -455,9 +456,9 @@ function iso(v: Date | string | null | undefined): string | null {
   return d.toISOString();
 }
 
-/** A link a card may follow: a path in this app, never another origin or a script. */
+/** A link a card may follow: a path in this app, never another origin or a script (isSameOriginPath refuses "/\host" too). */
 function appHref(v: unknown): string | null {
-  return typeof v === "string" && v.startsWith("/") && !v.startsWith("//") ? v : null;
+  return isSameOriginPath(v) ? v : null;
 }
 
 function callsFrom(raw: unknown): AiToolCall[] {
@@ -817,7 +818,9 @@ export const REPORT_LINES = 8;
  * paragraphs and lists), and how many more lines "And {n} more" stands for.
  */
 export function reportLines(text: string, max = REPORT_LINES): { lines: string[]; more: number } {
-  const all = text.replace(/^(?:[ \t]*\r?\n)+/, "").replace(/\s+$/, "").split(/\r?\n/);
+  // trimEnd drops what /\s+$/ did, in one pass: the regex retried from every
+  // space of a long blank run, so a report padded with spaces cost the square.
+  const all = text.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd().split(/\r?\n/);
   const lines: string[] = [];
   let shown = 0;
   let more = 0;

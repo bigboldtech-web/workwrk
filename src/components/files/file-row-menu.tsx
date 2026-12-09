@@ -64,7 +64,15 @@ export function isSummarizable(mime: string): boolean {
 export async function downloadFile(id: string, toast: (m: string, o?: { tone?: "danger" }) => void) {
   const r = await apiFetch<{ url: string }>(`/api/files/${id}/url`, { cache: "no-store" });
   if (!r.ok) { toast(r.error || "Couldn't get a download link", { tone: "danger" }); return; }
-  window.open(r.data.url, "_blank", "noopener");
+  // Only a web address or one of our own paths is opened: a stored row older
+  // than the create route's check could hold a javascript: or data: url.
+  let opened: URL | null = null;
+  try { opened = new URL(r.data.url, window.location.origin); } catch { opened = null; }
+  if (!opened || (opened.protocol !== "https:" && opened.protocol !== "http:")) {
+    toast("This file's link can't be opened", { tone: "danger" });
+    return;
+  }
+  window.open(opened.href, "_blank", "noopener,noreferrer");
 }
 
 export function FileRowMenu({ file, onClose, onChanged, onPreview }: {
@@ -223,7 +231,9 @@ export function FolderRowMenu({ folder, onClose, onChanged }: {
   return (
     <MenuList style={{ minWidth: 220 }}>
       <MenuItem icon={FolderOpen} label="Open" onClick={() => { onClose(); router.push(`/files?folder=${encodeURIComponent(folder.id)}`); }} />
-      <MenuItem icon={Pencil} label="Rename" onClick={() => { setDraft(folder.name); setMode("rename"); }} />
+      {/* Rename needs the same Full access as Trash (the folder PATCH refuses
+          anyone else); a new folder inside is open to everyone, as POST is. */}
+      {canManage ? <MenuItem icon={Pencil} label="Rename" onClick={() => { setDraft(folder.name); setMode("rename"); }} /> : null}
       <MenuItem icon={FolderPlus} label="New folder inside" onClick={() => void newInside()} />
       {canManage ? (
         <>

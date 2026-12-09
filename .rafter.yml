@@ -8,21 +8,264 @@ ignore:
   # dual-purpose search/invite combobox with no value/onChange/form binding;
   # type="email"+required would break name search and is meaningless off a form.
   # Heuristic fires on every <input type="text">; no email-only sink exists.
-  - rule: R-E98AA
+  - paths: ["src/**/*.tsx"]
+    rules: ["R-E98AA"]
+    reason: "Not a security finding: a type=text field is not an email field. The flagged inputs are names, domains, URLs and search boxes, and the one email-like box is a search-or-invite combobox."
 
   # R-374DB: path.join "traversal". All flagged sinks build paths from constants,
   # the session orgId, Date.now(), or a mime->ext whitelist — no attacker-
   # controlled segment reaches them. The scripts/* hits are build-time tooling on
   # constant paths (import.meta.url, hardcoded target lists), not runtime-reachable.
-  - rule: R-374DB
+  # 2026-12-08: narrowed from the whole repo to scripts/ only. A repo-wide
+  # suppression of path traversal would hide the next real one in a route;
+  # any src/ hit the next scan raises is checked file by file, like the rest.
+  - paths: ["scripts/**"]
+    rules: ["R-374DB"]
+    reason: "Build-time tooling on constant paths (import.meta.url, hardcoded target lists). Nothing here runs on a request."
 
   # R-6D5E2: "vulnerable i18next 3.4.2". The project has no i18next dependency
   # (it uses next-intl). The cited lockfile lines are @smithy/util-endpoints,
   # consola, and flatted — unrelated packages that merely share version 3.4.2.
-  - rule: R-6D5E2
+  - paths: ["package-lock.json"]
+    rules: ["R-6D5E2"]
+    reason: "No i18next dependency exists. The cited lockfile lines are other packages that happen to be at version 3.4.2."
 
-  # R-5EC1A: "high-priority comment tag 'Stub'" in src/lib/payroll/provider.ts.
-  # An intentional, documented preview-only payroll provider (post action stays
-  # disabled until a real provider is wired). Not a security defect.
-  - rule: R-5EC1A
-    path: src/lib/payroll/provider.ts
+  # ── Scan of 2026-12-08 (121 errors, 214 warnings, 54 notes) ──────────────
+  # Entries below use the documented form (docs.rafter.so/suppression): the
+  # rule plus the exact files it was checked in, never a whole folder, so the
+  # rule still reports anywhere else, and a reason that states the proof.
+  # Real findings from that scan were fixed in code (branch
+  # fix/rafter-scan-2026-12-08) and are not listed. A path segment such as
+  # [id] or (dashboard) is written as * because brackets and parentheses are
+  # glob syntax.
+
+  # Prompt-injection text detector: every hit was read. Our own docs and
+  # comments ("<tool>:outward" key formats, "nothing here"), the system
+  # prompt parameter of our Anthropic calls, and deliberate injection
+  # fixtures the AI teammate tests use to prove the model ignores them.
+  - paths:
+      - "docs/plans/ai-teammates.md"
+      - "docs/plans/ai-teammates-phase2.md"
+      - "docs/plans/ai-teammates-phase3.md"
+      - "docs/plans/ai-teammates-phase4.md"
+      - "docs/plans/mcp-server.md"
+      - "docs/plans/docs-found-fixes.md"
+      - "docs/plans/workspace-status.md"
+      - "docs/plans/workspace-status-2.md"
+      - "docs/plans/ui-refresh/comms.md"
+      - "docs/plans/ui-refresh/data.md"
+      - "docs/plans/ui-refresh/spec-account-auth.md"
+      - "docs/plans/ui-refresh/spec-ai-automation.md"
+      - "docs/plans/ui-refresh/spec-goals.md"
+      - "docs/plans/ui-refresh/spec-planner.md"
+      - "docs/plans/ui-refresh/spec-settings-workspace.md"
+      - "docs/plans/ui-refresh/spec-shell.md"
+      - "docs/plans/ui-refresh/spec-spaces-lists.md"
+      - "docs/plans/ui-refresh/spec-tables-forms.md"
+      - "docs/plans/ui-refresh/spec-task-detail.md"
+      - "docs/plans/ui-refresh/spec-teams-people.md"
+      - "docs/plans/ui-refresh/spec-teams-performance.md"
+      - "docs/plans/ui-refresh/spec-work-home.md"
+      - "docs/plans/ui-refresh/work-tasks.md"
+      - "docs/product/README.md"
+      - "scripts/google-stand-in.mjs"
+      - "scripts/browser-provider-smoke.ts"
+      - "scripts/live-proof-mcp.ts"
+      - "scripts/live-proof-ai-teammates-phase3.ts"
+      - "scripts/live-proof-ai-teammates-phase4.ts"
+      - "services/browser-host/proof/fixtures.mjs"
+      - "services/browser-host/lib/chrome-args.test.ts"
+      - "src/app/*/changelog/page.tsx"
+      - "src/app/*/changelog/waiting-entries.ts"
+      - "src/app/api/agents/teammates/*/route.ts"
+      - "src/app/api/ai/cmdk-summary/route.ts"
+      - "src/app/api/ai/inbox-suggestion/route.ts"
+      - "src/app/api/docs/*/ask/route.ts"
+      - "src/app/api/me/connected-apps/*/activity/route.ts"
+      - "src/app/api/okrs/*/assess/route.ts"
+      - "src/app/api/tables/*/ask/route.ts"
+      - "src/app/onboard/page.tsx"
+      - "src/components/agents/tool-picker.tsx"
+      - "src/components/agents/settings/tools-tab.tsx"
+      - "src/components/board-view/item-drawer-host.tsx"
+      - "src/lib/ai-fields.ts"
+      - "src/lib/ai/session-store.ts"
+      - "src/lib/access/manager-lines.ts"
+      - "src/lib/access/personal-activity.ts"
+      - "src/lib/agents/actions.ts"
+      - "src/lib/agents/connector-tools.test.ts"
+      - "src/lib/agents/engine.test.ts"
+      - "src/lib/agents/executor.test.ts"
+      - "src/lib/agents/teammate-copy.ts"
+      - "src/lib/agents/teammate-setup.ts"
+      - "src/lib/agents/teammate-thread.ts"
+      - "src/lib/agents/teammate-views.ts"
+      - "src/lib/agents/tool-policy.ts"
+      - "src/lib/automation/builder-state.ts"
+      - "src/lib/browser/snapshot.ts"
+      - "src/lib/browser/types.ts"
+      - "src/lib/connectors/free-time.ts"
+      - "src/lib/dashboards/widget-data.ts"
+      - "src/lib/format/use-date-prefs.ts"
+      - "src/lib/mcp/audit.test.ts"
+      - "src/lib/mcp/connected-apps.ts"
+      - "src/lib/mcp/mcp-copy.ts"
+      - "src/lib/mcp/registry.ts"
+      - "src/lib/mcp/tools/write.ts"
+      - "src/lib/process-run-access.test.ts"
+      - "src/lib/talk-updates.ts"
+      - "src/lib/talk-updates-server.ts"
+    rules: ["R-07414"]
+    reason: "Read line by line on 2026-12-08: product docs and comments, the system prompt parameter of our own model calls, and deliberate injection fixtures that tests prove the AI teammate ignores. No text is aimed at a scanner."
+
+  - paths: ["scripts/access-parity-job.mjs", "scripts/lib/parity-live-tiebreak.mjs", "scripts/lib/parity-node-section.mjs"]
+    rules: ["R-6FBD5"]
+    reason: "Every import() path is a string literal joined to ROOT, the script's own folder from import.meta.url. No input reaches it."
+
+  - paths: ["scripts/live-proof-ai-teammates-phase3.ts", "scripts/live-proof-ai-teammates-phase4.ts", "scripts/purge-deleted-workspace-orphans.ts", "src/lib/access/workspace-seat.ts", "src/lib/compliance/erased-account.ts"]
+    rules: ["R-5651E"]
+    reason: "Raw SQL built only from module constants and aliases that must match ^[a-z][a-z0-9_]*$ (it throws otherwise); table names come from a constant list. The live-proof hits are HTTP paths, not SQL."
+
+  - paths: ["scripts/backup/store.mjs", "scripts/check-app-prefixes.mjs", "scripts/check-schema-sql.mjs", "src/lib/browser/shots.ts"]
+    rules: ["R-49217"]
+    reason: "No archive is extracted. These join a readdir() entry name, always one path component, back onto the directory it was read from."
+
+  - paths: ["src/app/*/policies/compliance/page.tsx", "src/app/*/reviews/reviews-client.tsx", "src/app/*/sops/*/compliance/page.tsx", "src/app/*/team/team-client.tsx", "src/components/board-view/item-drawer-host.tsx"]
+    rules: ["R-15BB5"]
+    reason: "Each href starts with a fixed same-origin path (/api/.../export?, /boards/), so no value can turn it into a javascript: or off-site URL."
+
+  - paths: ["src/app/*/settings/billing/page.tsx", "src/components/files/file-row-menu.tsx"]
+    rules: ["R-753A8"]
+    reason: "Neither file listens for message events. Billing opens Stripe portal and checkout links from our own API. A file opens only an http(s) address: the create route refuses any other kind of link, and the menu checks the scheme again before window.open."
+
+  - paths: ["services/browser-host/install/install.sh"]
+    rules: ["R-9D881"]
+    reason: "Lines 43 and 44 are the public GPG fingerprints of Docker's and NodeSource's package signing keys, used to verify downloads. They are published values, not credentials."
+
+  - paths: [".github/workflows/deploy.yml"]
+    rules: ["R-DB9E0"]
+    reason: "Accepted by design: the one input picks which commit to deploy for a rollback. It goes through env, must match ^[0-9a-f]{40}$, must be a commit whose CI passed, and only repository writers can start a run."
+
+  - paths: ["scripts/google-stand-in.mjs"]
+    rules: ["R-FEE20", "R-F29BA"]
+    reason: "A local stand-in for Google used only by the live proof scripts; it never runs in production, and the app's Google config turns the connector off for a stand-in address that is not https or is this machine."
+
+  - paths: ["scripts/live-proof-ai-teammates-phase4.ts", "scripts/live-proof-ai-teammates-phase5.ts", "scripts/live-proof-mcp.ts", "scripts/live-proof-browser-host.ts", "scripts/live-proof-workspace-lines.ts", "scripts/live-proof-workspace-status.ts"]
+    rules: ["R-A98E0", "R-5F5C6", "R-BFBD0", "R-56BBC", "R-70266", "R-212BC"]
+    reason: "Test harness scripts run by hand against a local server: fake proof.test hosts, connections to 127.0.0.1, an x-real-ip they set on their own requests, and equality checks in their own assertions."
+
+  - paths: ["src/app/api/sidekick/chat/stream/route.ts"]
+    rules: ["R-1D78D"]
+    reason: "The gate's only caller runs teammateChatRefusal on the chat right after it (line 155), before any question is spent or anything is written."
+
+  - paths:
+      - "src/app/*/join/join-flow.tsx"
+      - "src/app/*/reset-password/reset-form.tsx"
+      - "src/app/*/email-preview/page.tsx"
+      - "src/app/api/auth/forgot-password/route.ts"
+      - "src/app/api/invitations/route.ts"
+      - "src/app/api/people/bulk-import/route.ts"
+      - "src/app/api/spaces/*/invitations/*/resend/route.ts"
+      - "src/app/api/spaces/*/invitations/route.ts"
+      - "src/app/api/v1/people/route.ts"
+      - "src/lib/auth/send-verification.ts"
+      - "src/lib/people/send-invitation.server.ts"
+    rules: ["R-212BC"]
+    reason: "Accepted: single-use, expiring tokens in emailed links (reset, invite, verify). Referrer-Policy strict-origin-when-cross-origin sends other sites only our origin. The two GET checks run on a page whose own URL already holds the token."
+
+  - paths:
+      - "scripts/live-proof-ai-teammates-phase4.ts"
+      - "scripts/live-proof-ai-teammates-phase5.ts"
+      - "src/app/*/blog/*/page.tsx"
+      - "src/components/tables/table-editor.tsx"
+      - "src/lib/agents/engine.ts"
+      - "src/lib/browser/views.ts"
+      - "src/lib/connectors/google/gmail-mime.ts"
+      - "src/lib/csv-import.ts"
+      - "src/lib/mcp/policy.ts"
+      - "src/lib/oauth/app-label.ts"
+      - "src/lib/oauth/limits.ts"
+      - "src/lib/settings/org-policy.ts"
+      - "src/lib/sheet-entry.ts"
+    rules: ["R-EFEEF", "R-438C2"]
+    reason: "Each repeated group starts with a delimiter its inner class cannot match, so input splits one way only. Timed on 2026-12-08 against 40,000-character worst cases: under 0.5 ms each. The two quadratic patterns found were rewritten."
+
+  - paths: ["src/app/*/blog/*/page.tsx", "src/components/docs/block-doc-editor.tsx", "src/components/docs/blocknote-blocks/equation-block.tsx", "src/components/sops/sop-read-view.tsx", "src/components/sops/sop-walkthrough.tsx", "src/components/notes/doc-editor-dialog.tsx"]
+    rules: ["R-882BF", "R-CDBCD", "R-7FC43"]
+    reason: "Blog HTML comes from posts in this repository. Docs, SOPs and the doc dialog pass through safeUserHtml (sanitize-html, src/lib/safe-html.ts). The equation block renders KaTeX's own escaped output with trust off."
+
+  - paths: ["src/app/*/reset-password/reset-form.tsx", "src/components/layout/os/notepad-panel.tsx"]
+    rules: ["R-BFBD0"]
+    reason: "No secret is compared: the reset form checks the person typed the same password twice in their own browser, and the notepad compares a load counter to drop stale responses."
+
+  - paths: ["src/app/*/policies/*/compliance/page.tsx", "src/app/*/policies/compliance/page.tsx", "src/app/*/sops/*/compliance/page.tsx", "src/app/embed/forms/*/page.tsx", "src/app/*/team/team-client.tsx", "src/components/people/person-drawer-host.tsx"]
+    rules: ["R-F0731", "R-6C5D6"]
+    reason: "Every navigation target starts with a fixed same-origin path (/api/, /people/, the page's own base, the form's respond path); input only fills the query or an id segment."
+
+  - paths: ["src/lib/mcp/doc-text.ts"]
+    rules: ["R-F29BA"]
+    reason: "Not a sanitizer: it extracts plain text from an old doc for the MCP get_doc tool, and the output is never rendered as HTML."
+
+  - paths: ["services/browser-host/lib/cdp-proxy.mjs", "services/browser-host/lib/live.mjs"]
+    rules: ["R-E6832"]
+    reason: "Neither socket uses cookies. The live view checks Origin against the host's public origin before the upgrade, then a signed per-session token; the CDP proxy requires a per-session token."
+
+  - paths: ["services/browser-host/install/install.sh"]
+    rules: ["R-33E2F"]
+    reason: "Line 435 pipes our own local service's JSON health reply into python3 -m json.tool to pretty-print it. Nothing downloaded is executed."
+
+  - paths: ["src/app/api/consent/route.ts"]
+    rules: ["R-7BBC7"]
+    reason: "The cookie banner's choice, not a session cookie: the page must read it to decide whether analytics may load."
+
+  - paths: ["src/lib/oauth/oauth-test-db.ts"]
+    rules: ["R-B6A1F"]
+    reason: "An in-memory Prisma stand-in for the vitest suites; the app never imports it."
+
+  - paths: ["src/lib/pdf/load-pdfjs.ts"]
+    rules: ["R-4D665"]
+    reason: "The worker URL is the literal new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url), which the bundler resolves to our own static file."
+
+  - paths:
+      - "src/app/*/forgot-password/forgot-form.tsx"
+      - "src/app/*/signup/signup-form.tsx"
+      - "src/app/*/verify-email/verify-flow.tsx"
+      - "src/app/*/automation/workflows/*/page.tsx"
+      - "src/app/onboard/page.tsx"
+      - "src/components/layout/os/invite-modal.tsx"
+      - "src/lib/contracts.ts"
+      - "src/lib/link-url.ts"
+    rules: ["R-87F6A"]
+    reason: "An email shape check (the contracts one is the Send check the form and the API routes share). The pattern excludes all whitespace, CR and LF included, so no header can be injected, and nodemailer encodes the real addresses."
+
+  - paths: ["src/lib/access/access-panel.ts", "src/lib/item-role.ts", "src/lib/mcp/write-test-world.ts", "src/app/api/ai/digest/route.ts", "src/components/access/manage-access-model.ts", "src/components/docs/block-doc-editor.tsx", "src/lib/access/resolve.ts"]
+    rules: ["R-08269"]
+    reason: "The keys are database enum values or typed unions; alignmentScope is computed on the server from three constants. An unexpected key such as __proto__ compares as NaN, so access fails closed."
+
+  - paths: ["services/browser-host/lib/config.mjs", "src/lib/browser/snapshot.ts"]
+    rules: ["R-35E77"]
+    reason: "No secret is compared: config.mjs counts configured key hashes, and snapshot.ts compares page-element fingerprints used to find an element again."
+
+  - paths: ["services/browser-host/container/Dockerfile"]
+    rules: ["R-9205F"]
+    reason: "One short-lived browser session under timeout -s KILL; the host supervises it and reports through its own /healthz."
+
+  - paths: ["extension/content.js"]
+    rules: ["R-FCD9E"]
+    reason: "The only message is the WORKWRK_EXTENSION_INSTALLED type and the extension version, to the page the script runs in. Nothing sensitive is sent."
+
+  - paths: ["scripts/codemod-type-scale.mjs"]
+    rules: ["R-8C2B9"]
+    reason: "The logged token is a CSS class such as text-[13px], not a credential."
+
+  - paths: ["src/lib/connectors/google/oauth.ts"]
+    rules: ["R-B23D5"]
+    reason: "The ID token comes straight from Google's token endpoint over TLS in reply to our own server's code exchange, where OpenID Connect allows TLS in place of a signature check."
+
+  - paths: ["src/lib/oauth/tokens.ts", "src/lib/sheet-engine/functions.ts"]
+    rules: ["R-F3911", "R-BFA32"]
+    reason: "In JavaScript a $ without the m flag matches only at the end of the input, never before a final newline, and neither regex sets m. Checked in node on 2026-12-08."
+
+  - paths: ["src/lib/settings-registry.ts"]
+    rules: ["R-F3911"]
+    reason: "By design: the redirect copies next.config.ts's own redirect, which carries the source query, so both answer the same Location; the tab parameter is inert where it lands. The docstring now says so."

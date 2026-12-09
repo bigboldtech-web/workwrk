@@ -121,15 +121,22 @@ export function validateConsolePatch(body: unknown): PatchResult {
   const allowed = new Set(["sidebar", "companies", "audit", "recent", "openedCompany"]);
   for (const k of Object.keys(body)) if (!allowed.has(k)) return { ok: false, error: `Unknown setting: ${k}` };
   const patch: ConsolePrefsPatch = {};
+  // A misspelled inner key is refused too, never a silent no-op: the console
+  // sends only the keys named below (ConsolePrefsPatch).
+  const unknownIn = (o: Record<string, unknown>, keys: readonly string[]) => Object.keys(o).find((k) => !keys.includes(k));
 
   if (body.sidebar !== undefined) {
     if (!isRecord(body.sidebar) || typeof body.sidebar.collapsed !== "boolean") {
       return { ok: false, error: "sidebar.collapsed must be true or false" };
     }
+    const extra = unknownIn(body.sidebar, ["collapsed"]);
+    if (extra) return { ok: false, error: `Unknown setting: sidebar.${extra}` };
     patch.sidebar = { collapsed: body.sidebar.collapsed };
   }
   if (body.companies !== undefined) {
     if (!isRecord(body.companies)) return { ok: false, error: "companies must be an object" };
+    const extra = unknownIn(body.companies, ["drawerWidth", "columns"]);
+    if (extra) return { ok: false, error: `Unknown setting: companies.${extra}` };
     const c: NonNullable<ConsolePrefsPatch["companies"]> = {};
     if (body.companies.drawerWidth !== undefined) {
       if (typeof body.companies.drawerWidth !== "number" || !Number.isFinite(body.companies.drawerWidth)) {
@@ -146,6 +153,8 @@ export function validateConsolePatch(body: unknown): PatchResult {
   }
   if (body.audit !== undefined) {
     if (!isRecord(body.audit)) return { ok: false, error: "audit must be an object" };
+    const extra = unknownIn(body.audit, ["columns"]);
+    if (extra) return { ok: false, error: `Unknown setting: audit.${extra}` };
     const cols = cleanColumns(body.audit.columns);
     if (cols === undefined) return { ok: false, error: "audit.columns must be a list of column keys or null" };
     patch.audit = { columns: cols };

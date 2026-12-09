@@ -169,7 +169,7 @@ function ReadValue({ input, value }: { input: NonNullable<ReadChecklistStep["inp
   const str = typeof value === "string" || typeof value === "number" ? String(value) : "";
   if (!str) return <span className="text-ink-3">Not filled</span>;
   if (input.type === "file_upload" || input.type === "website") {
-    return <a href={str} target="_blank" rel="noopener" className="break-all text-brand-deep hover:underline">{input.type === "file_upload" ? str.split("/").pop() : str}</a>;
+    return <a href={str} target="_blank" rel="noopener noreferrer" className="break-all text-brand-deep hover:underline">{input.type === "file_upload" ? str.split("/").pop() : str}</a>;
   }
   return <span className="break-words">{str}</span>;
 }
@@ -224,7 +224,7 @@ function RunInput({ input, value, disabled, onChange, onUpload }: {
     case "file_upload": {
       if (str) {
         return (
-          <a href={str} target="_blank" rel="noopener" className="inline-flex h-9 items-center gap-2 rounded-md border border-line bg-raised px-3 text-base text-ink hover:bg-hover">
+          <a href={str} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-2 rounded-md border border-line bg-raised px-3 text-base text-ink hover:bg-hover">
             <Download className="h-4 w-4 text-ink-2" strokeWidth={1.5} aria-hidden />
             <span className="truncate">{str.split("/").pop()}</span>
           </a>

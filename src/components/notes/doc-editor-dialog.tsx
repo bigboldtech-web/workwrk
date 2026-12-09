@@ -15,6 +15,7 @@ import {
   ChevronLeft, Bold, Italic, List, ListOrdered, Heading1, Heading2, Quote, Loader2,
 } from "lucide-react";
 import { usePrompt } from "@/components/ui/dialog-provider";
+import { safeUserHtml } from "@/lib/safe-html";
 
 export interface DocEditorDialogProps {
   open: boolean;
@@ -63,7 +64,11 @@ export function DocEditorDialog({
   useEffect(() => {
     setLocalTitle(title);
     setLocalBody(body);
-    if (bodyRef.current) bodyRef.current.innerHTML = body;
+    // Stored HTML goes in through the one sanitizer the other doc and SOP
+    // views use (src/lib/safe-html.ts), never as written. An edit saves the
+    // sanitized markup back, which is the same markup every viewer already
+    // renders; nothing imports this dialog today.
+    if (bodyRef.current) bodyRef.current.innerHTML = safeUserHtml(body);
   }, [title, body, open]);
 
   const save = useCallback(async () => {

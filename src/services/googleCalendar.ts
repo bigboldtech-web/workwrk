@@ -246,10 +246,14 @@ export async function deleteEvent(token: string, calendarId: string, eventId: st
 }
 
 /** Revoke a Google OAuth token (calls Google's revoke endpoint so the
- *  user's Google account page reflects the disconnection immediately). */
+ *  user's Google account page reflects the disconnection immediately).
+ *  The token goes in the form body, as the AI teammates' connector sends it
+ *  (src/lib/connectors/google/oauth.ts revokeToken), never in the address,
+ *  where proxies and logs on the way keep it. */
 export async function revokeToken(token: string): Promise<void> {
-  await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(token)}`, {
+  await fetch("https://oauth2.googleapis.com/revoke", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ token }).toString(),
   }).catch(() => {});
 }

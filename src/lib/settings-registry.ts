@@ -373,9 +373,11 @@ export function settingsRedirectFor(pathname: string, search: string = ""): Sett
 
 /**
  * The URL a redirect lands on, with the request's other query parameters
- * carried along (the query is preserved, spec-account-auth section 0). The
- * matched `tab=` of a query-conditioned row is dropped, since the target
- * owns its own tab; a target hash stays last.
+ * carried along (the query is preserved, spec-account-auth section 0). A key
+ * the destination already names keeps the destination's value; any other,
+ * the matched `tab=` included, rides along exactly as next.config.ts's own
+ * redirect carries it (inert where it lands, see below). A target hash stays
+ * last.
  */
 export function settingsRedirectTarget(r: SettingsRedirect, search: string = ""): string {
   const [beforeHash, hash = ""] = r.destination.split("#");

@@ -53,6 +53,10 @@ describe("validateConsolePatch", () => {
     expect(validateConsolePatch([]).ok).toBe(false);
     const r = validateConsolePatch({ theme: "dark" });
     expect(r).toEqual({ ok: false, error: "Unknown setting: theme" });
+    // Rafter 2026-12-08: a misspelled inner key passed as an empty patch.
+    expect(validateConsolePatch({ companies: { drawreWidth: 600 } })).toEqual({ ok: false, error: "Unknown setting: companies.drawreWidth" });
+    expect(validateConsolePatch({ sidebar: { collapsed: true, wide: 1 } })).toEqual({ ok: false, error: "Unknown setting: sidebar.wide" });
+    expect(validateConsolePatch({ audit: { columns: null, sort: "x" } })).toEqual({ ok: false, error: "Unknown setting: audit.sort" });
   });
   it("never accepts a product preference such as density", () => {
     expect(validateConsolePatch({ density: "compact" }).ok).toBe(false);

@@ -56,7 +56,7 @@ function SignInLine({ text, signIn }: { text: string; signIn?: RendererAbilities
         <a
           href={signIn.href}
           target={signIn.newTab ? "_blank" : undefined}
-          rel={signIn.newTab ? "noopener" : undefined}
+          rel={signIn.newTab ? "noopener noreferrer" : undefined}
           onClick={signIn.onClick}
           className="whitespace-nowrap font-medium text-brand-deep hover:underline"
         >
@@ -297,7 +297,7 @@ export function FormRenderer({
                     <a
                       href={failure.action.href}
                       target={failure.action.newTab ? "_blank" : undefined}
-                      rel={failure.action.newTab ? "noopener" : undefined}
+                      rel={failure.action.newTab ? "noopener noreferrer" : undefined}
                       onClick={failure.action.onClick}
                       className="font-medium text-brand-deep underline"
                     >

@@ -38,7 +38,7 @@ function isTopLevel(): boolean {
 
 const POWERED = (
   <p className="mt-4 text-center text-xs text-ink-3">
-    <a href="https://workwrk.com" target="_blank" rel="noopener" className="hover:underline">Powered by WorkwrK</a>
+    <a href="https://workwrk.com" target="_blank" rel="noopener noreferrer" className="hover:underline">Powered by WorkwrK</a>
   </p>
 );
 
