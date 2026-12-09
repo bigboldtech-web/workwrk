@@ -81,6 +81,7 @@ import { LinkedAttachments } from "./linked-attachments";
 import { TimeTracker } from "./time-tracker";
 import { ItemTypePicker } from "./item-type-picker";
 import { ItemSubtasks } from "./item-subtasks";
+import { TaskDependencies } from "./task-dependencies";
 import { ItemChecklist } from "./item-checklist";
 import { DatePlanner } from "./date-planner";
 
@@ -341,6 +342,9 @@ export function BoardItemDetail({
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const [subtaskCount, setSubtaskCount] = useState<number | null>(null);
   const [attachCount, setAttachCount] = useState<number | null>(null);
+  const [depCount, setDepCount] = useState<number | null>(null);
+  // How many tasks this one waits on are not done: the "Blocked" word.
+  const [blockedBy, setBlockedBy] = useState(0);
   // The trail reads again once an assignee change has SAVED (settleTrailAssignees).
   // Derived during render, React's pattern for state that follows a prop.
   const trailSig = trailAssigneeSignature(item);
@@ -375,6 +379,7 @@ export function BoardItemDetail({
   const showSubtasks = revealed.has("subtasks") || (subtaskCount ?? 0) > 0;
   const showChecklist = revealed.has("checklist") || checklistItems.length > 0;
   const showRelated = revealed.has("related") || (attachCount ?? 0) > 0;
+  const showDependencies = revealed.has("dependencies") || (depCount ?? 0) > 0;
 
   // Adding a subtask is a List write (Can edit on the List): someone who may
   // change this task only because it is assigned to them is not offered it.
@@ -385,6 +390,7 @@ export function BoardItemDetail({
     !showSubtasks && mayAddSubtasks ? { key: "subtasks", icon: GitBranch, label: "Add subtask", onClick: () => reveal("subtasks") } : null,
     !showChecklist ? { key: "checklist", icon: ClipboardList, label: "Add checklist", onClick: () => reveal("checklist") } : null,
     !showRelated ? { key: "related", icon: Paperclip, label: "Attach file", onClick: () => reveal("related") } : null,
+    !showDependencies ? { key: "dependencies", icon: Hourglass, label: "Add dependency", onClick: () => reveal("dependencies") } : null,
   ].filter((r): r is { key: string; icon: LucideIcon; label: string; onClick: () => void } => r !== null);
 
   // The column is applied by TaskDetailBody, which wraps this AND the three
@@ -419,6 +425,7 @@ export function BoardItemDetail({
                 watcherIds={watcherIds}
                 currentUserId={currentUserId}
                 locale={locale}
+                blockedBy={blockedBy}
               />
             </FieldRow>
           ))}
@@ -547,6 +554,20 @@ export function BoardItemDetail({
         <ItemChecklist item={item} canEdit={canEdit} onSave={(checklist, op) => onPatch({ metadataPatch: metadataPatch({ checklist }), checklistOp: op })} />
       ) : null}
 
+      {/* Dependencies (spec section 2, Related: "Waiting on" and "Blocking"),
+          always mounted so it reports its count and the "Blocked" word. */}
+      <div className={showDependencies ? "" : "hidden"}>
+        <TaskDependencies
+          itemId={item.id}
+          canEdit={canEdit}
+          onOpenItem={onOpenItem}
+          refreshKey={item.status ?? ""}
+          onCountChange={setDepCount}
+          onBlockedChange={setBlockedBy}
+          autoOpen={revealed.has("dependencies")}
+        />
+      </div>
+
       {/* 7 and 8, attachments and Related, sectioned by kind (d) */}
       <div className={showRelated ? "" : "hidden"}>
         <LinkedAttachments
@@ -647,6 +668,7 @@ function FieldControl({
   watcherIds,
   currentUserId,
   locale,
+  blockedBy = 0,
 }: {
   fieldKey: ItemFieldKey;
   item: BoardItemRow;
@@ -659,10 +681,24 @@ function FieldControl({
   watcherIds: string[];
   currentUserId: string | null;
   locale: LocalePrefs | null;
+  /** Tasks this one waits on that are not done: "Blocked" beside the status. */
+  blockedBy?: number;
 }) {
   switch (fieldKey) {
     case "status":
-      return <StatusField value={item.status} statuses={statusOptions} canEdit={canEdit} isFull={canManageList} listSlug={listSlug} onChange={(v) => onPatch({ status: v })} />;
+      return (
+        <span className="inline-flex flex-wrap items-center gap-2">
+          <StatusField value={item.status} statuses={statusOptions} canEdit={canEdit} isFull={canManageList} listSlug={listSlug} onChange={(v) => onPatch({ status: v })} />
+          {blockedBy > 0 ? (
+            <span
+              className="text-sm font-medium text-[var(--os-warning-text)]"
+              title={blockedBy === 1 ? "Waiting on a task that isn't done yet" : `Waiting on ${blockedBy} tasks that aren't done yet`}
+            >
+              Blocked
+            </span>
+          ) : null}
+        </span>
+      );
     case "assignees":
       return <AssigneesField item={item} canEdit={canEdit} currentUserId={currentUserId} onPatch={onPatch} />;
     case "dueDate":

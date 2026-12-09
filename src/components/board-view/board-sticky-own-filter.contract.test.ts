@@ -1,7 +1,8 @@
 // Team report 2026-12-02, two Board bugs:
 // 1. Scrolled down a long Board, the column names were gone, so nobody could
-//    tell In Progress from In QA. The names now stick to the top of the
-//    columns' own scroll box.
+//    tell In Progress from In QA. Since founder 2026-12-09 ("only scroll that
+//    particular section"), each column scrolls on its own: its name sits
+//    above its cards and never scrolls, and the Board scrolls sideways only.
 // 2. Tabs named for one person showed everyone's tasks: the filter set on a
 //    shared view stayed with the person who set it, and only the closed
 //    filter panel said so. The toolbar now says so, with Save for everyone.
@@ -14,26 +15,37 @@ const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 describe("Board column names stay in view", () => {
   const kanban = read("src/components/board-view/board-kanban-view.tsx");
 
-  it("the columns scroll in one box, both ways, so a sticky name has something to stick to", () => {
-    // overflow-x-auto alone made the row a scroll box that never scrolled
-    // up and down, so a sticky name inside it stuck to nothing.
-    expect(kanban).not.toMatch(/className="flex gap-3 overflow-x-auto/);
+  it("the Board box is exactly as tall as it is given and scrolls sideways only", () => {
     // Without min-h-0 the root grows to every card, the box with it, and the
-    // page scrolls instead of the box (the review of a3c97328).
+    // page scrolls instead of the columns (the review of a3c97328).
     expect(kanban).toMatch(/<div className="flex min-h-0 flex-1 flex-col gap-2">/);
-    expect(kanban).toMatch(/className="min-h-80 flex-1 overflow-auto pb-2"/);
-    expect(kanban).toMatch(/className="flex min-h-full w-max min-w-full gap-3"/);
+    // A flex box, so the row of columns is stretched to its height; never
+    // scrolling up and down itself, so no column can carry another with it.
+    expect(kanban).toMatch(/className="flex min-h-80 flex-1 overflow-x-auto overflow-y-hidden pb-2"/);
+    // shrink-0: the row keeps every column's width and the box scrolls to it.
+    expect(kanban).toMatch(/className="flex w-max min-w-full shrink-0 gap-3"/);
+    expect(kanban).not.toMatch(/className="min-h-80 flex-1 overflow-auto pb-2"/);
   });
 
-  it("each column's name is sticky and opaque, so cards scroll under it unseen", () => {
-    const header = kanban.match(/className="(sticky top-0[^"]*)"/);
+  it("each column fills that height, its name fixed above, and only its cards scroll", () => {
+    // min-h-0: a column may be shorter than its cards, so they overflow into
+    // the column's own scroller instead of stretching the row.
+    expect(kanban).toMatch(/className=\{`group\/col flex min-h-0 flex-col w-\[300px\] flex-shrink-0 /);
+    // The name: out of the cards' scroller, never shrunk, never sticky.
+    const header = kanban.match(/className="(-mt-1 flex shrink-0 items-center gap-2[^"]*)"/);
     expect(header).not.toBeNull();
-    const cls = header![1];
-    expect(cls).toMatch(/\bz-10\b/);
-    expect(cls).toMatch(/color-mix\(in_srgb,var\(--color-zinc-100\)_60%,var\(--color-app\)\)/);
-    expect(cls).toMatch(/dark:bg-subtle/);
-    // A see-through tint (bg-x/60) would let the cards show through.
-    expect(cls).not.toMatch(/bg-[a-z]+-\d+\/\d+/);
+    expect(header![1]).not.toMatch(/\bsticky\b/);
+    // The cards: the column's one scroller, taking the height left.
+    const cards = kanban.match(/className="(relative -mx-1 min-h-\[40px\] flex-1 [^"]*)"/);
+    expect(cards).not.toBeNull();
+    expect(cards![1]).toMatch(/\boverflow-y-auto\b/);
+    // Room inside the scroll edge for a selected card's ring and the drop
+    // line above the first card, which the scroller would clip.
+    expect(cards![1]).toMatch(/\bpx-1\b/);
+    expect(cards![1]).toMatch(/\bpt-1\.5\b/);
+    // overscroll-contain would also stop a sideways swipe over a column
+    // from moving the Board.
+    expect(cards![1]).not.toMatch(/overscroll-contain/);
   });
 
   it("the List page and the Personal List give a Board a bounded height", () => {
@@ -48,7 +60,7 @@ describe("Board column names stay in view", () => {
     expect(personal).toMatch(/isKanban \? " flex flex-col" : ""/);
   });
 
-  it("the drop line sits above the cards but under the stuck name", () => {
+  it("the drop line sits above the cards", () => {
     expect(kanban).toMatch(/absolute inset-x-1 z-\[1\] h-0\.5/);
   });
 });

@@ -96,6 +96,9 @@ interface BoardKanbanViewProps {
 
 // What a bulk refusal of a card shown here THROUGH A LINK means.
 const LINKED_ARCHIVE_REFUSED = "Tasks shown here from other Lists can't be archived or deleted from this List. Remove them from this List instead, or open their home List.";
+// A bulk status change that would complete a task still waiting on a task
+// that is not done (src/lib/items/dependency-rule.ts).
+const BLOCKED_BULK_REFUSED = "Some tasks weren't completed because they're waiting on tasks that aren't done yet.";
 
 export function BoardKanbanView({ boardId, initialItems, initialFields, statuses, canEdit, assigneeEdit = null, canDeleteTasks, currentUserId, onOpenItem, onItemCreated, onItemPatched, onItemRemoved, onItemsRefreshed, priorityEnabled = true, tagsEnabled = true, timeTrackingEnabled = true, loadedSettings = null, statusOf: statusOfProp, personalList = false, subtaskDisplay = "collapsed" }: BoardKanbanViewProps) {
   const confirm = useConfirm();
@@ -262,6 +265,7 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
     const out: string[] = [];
     if (reasons.includes("invalid_status")) out.push("Some tasks from other Lists weren't changed because that status isn't one of their home List's statuses.");
     if (reasons.includes("use_list_link")) out.push(LINKED_ARCHIVE_REFUSED);
+    if (reasons.includes("blocked")) out.push(BLOCKED_BULK_REFUSED);
     return out.length ? ` ${out.join(" ")}` : "";
   };
   const linkedIdsOf = useCallback((ids: string[]) => {

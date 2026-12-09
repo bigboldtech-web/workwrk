@@ -23,6 +23,7 @@ import { statusGroupInWorkspace } from "@/lib/items/status-group.server";
 import { seatedHereAmong } from "@/lib/access/seated-here";
 import { logActivity } from "@/lib/item-thread";
 import { applyCompletionStep, boardStatusesOf, completionOnUnarchive, completionStep, recordCompletions, type CompletionDb } from "@/lib/item-completions";
+import { assertNotBlocked } from "@/lib/items/dependency-rule";
 import { changedMetadataKeys, sameIdList, sameTime, sameValue } from "@/lib/item-diff";
 import { parseRecurrence } from "@/lib/recurrence";
 import { withArchivedBy, clearArchivedBy } from "@/lib/archived-by";
@@ -1027,6 +1028,9 @@ export async function updateBoardItem(
   const followCompletion = async (tx: Prisma.TransactionClient, was: string | null, u: { status: string | null; boardId: string; organizationId: string }) => {
     const statuses = await boardStatusesOf(tx, u.boardId);
     const step = completionStep({ statuses, status: was }, { statuses, status: u.status });
+    // A task waiting on a task that is not done is not completed: the throw
+    // rolls this whole write back (src/lib/items/dependency-rule.ts).
+    if (step === "enter") await assertNotBlocked(tx, u.organizationId, [itemId]);
     await applyCompletionStep(tx, step, { itemId, boardId: u.boardId, organizationId: u.organizationId, status: u.status ?? "", actorId }, { keep: opts.keepCompletion === true });
   };
   if (opts.metadataFn) {
@@ -1451,8 +1455,13 @@ export async function moveBoardItem(args: {
         { id: args.itemId, was: rootWas.status, now: args.status },
         ...kids.map((d) => ({ id: d.id, was: d.status, now: childStatus.has(d.id) ? childStatus.get(d.id) ?? null : d.status })),
       ];
-      for (const m of moves) {
-        const step = completionStep({ statuses: fromSet, status: m.was }, { statuses: toSet, status: m.now });
+      const steps = moves.map((m) => ({ m, step: completionStep({ statuses: fromSet, status: m.was }, { statuses: toSet, status: m.now }) }));
+      // A remap that would complete a task, or one of its subtasks, still
+      // waiting on a task that is not done refuses the whole move
+      // (src/lib/items/dependency-rule.ts); the throw rolls it back.
+      const entering = steps.filter((s) => s.step === "enter").map((s) => s.m.id);
+      await assertNotBlocked(tx, before.organizationId, entering, entering.some((id) => id !== args.itemId) ? "tree" : "task");
+      for (const { m, step } of steps) {
         await applyCompletionStep(tx, step, { itemId: m.id, boardId: args.toBoardId, organizationId: before.organizationId, status: m.now ?? "", actorId: args.actorId });
       }
       return u;

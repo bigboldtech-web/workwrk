@@ -34,6 +34,7 @@ import { listLinksAvailable, listReader, topLevelAncestor, withListLinks, type L
 import { prisma } from "@/lib/prisma";
 import { dispatchEvent } from "@/services/webhookDispatcher";
 import { fieldChanges } from "@/lib/automation/field-changes";
+import { DependencyRefusal } from "@/lib/items/dependency-rule";
 
 export const dynamic = "force-dynamic";
 
@@ -68,7 +69,7 @@ const bodySchema = z.object({
 
 type RowOutcome =
   | { id: string; ok: true }
-  | { id: string; ok: false; reason: "not_found" | "no_access" | "failed" | "invalid_status" | "use_list_link" };
+  | { id: string; ok: false; reason: "not_found" | "no_access" | "failed" | "invalid_status" | "use_list_link" | "blocked" };
 
 export async function POST(req: NextRequest) {
   const c = await itemCtx();
@@ -259,8 +260,10 @@ export async function POST(req: NextRequest) {
         /* the save already landed; an event pipe never fails it */
       }
       results.push({ id, ok: true });
-    } catch {
-      results.push({ id, ok: false, reason: "failed" });
+    } catch (err) {
+      // "blocked": the task waits on a task that is not done, so it was not
+      // completed (src/lib/items/dependency-rule.ts); nothing of its row saved.
+      results.push({ id, ok: false, reason: err instanceof DependencyRefusal ? "blocked" : "failed" });
     }
   }
 

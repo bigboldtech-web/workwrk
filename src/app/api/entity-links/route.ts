@@ -39,11 +39,13 @@ const ENTITY_TYPES = [
   "ANNOUNCEMENT", "KUDOS", "CANDOR", "SURVEY", "CONTRACT", "CANDIDATE", "JOB",
 ] as const;
 
-// BLOCKS and WAITING_ON are Phase 2's task-dependency kinds (spec-task-detail
-// section 2, Related). They are accepted here from the day the enum has them,
-// so the Related section can write a dependency; the "Waiting on" / "Blocking"
-// groups render only where a reader knows about them, and every reader that
-// does not simply lists the link like any other.
+// BLOCKS and WAITING_ON are the task-dependency kinds. They may be READ here
+// (a filter on GET), but never written: a dependency is added and removed
+// only through /api/items/[id]/dependencies (src/lib/items/dependencies.ts),
+// which stores it one way (WAITING_ON), refuses loops and checks the waiting
+// task's edit rule. A BLOCKS or WAITING_ON row written here would hold a task
+// up with none of those checks.
+const DEPENDENCY_KINDS = new Set<string>(["BLOCKS", "WAITING_ON"]);
 const RELATION_KINDS = [
   "LINKED",
   "EMBEDDED",
@@ -332,6 +334,9 @@ export async function POST(req: Request) {
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.issues }, { status: 400 });
+  }
+  if (parsed.data.relationKind && DEPENDENCY_KINDS.has(parsed.data.relationKind)) {
+    return NextResponse.json({ error: "Add a dependency from the task's Dependencies section." }, { status: 400 });
   }
 
   // Governance sources (goals) gate edit rights below their read rights —
