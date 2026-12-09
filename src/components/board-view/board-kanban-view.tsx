@@ -695,16 +695,18 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
   // The card being dragged, read by each column to say whether it may go there.
   const dragCard = useMemo(() => (dragId ? items.find((r) => r.id === dragId) ?? null : null), [dragId, items]);
 
-  // The columns scroll inside their own box, both ways, so each column's name
-  // stays at the top while its cards scroll under it (team report
-  // 2026-12-02: scrolled down a long board, nobody could tell In Progress
-  // from In QA). Given a bounded height (the List page lays a board out to
-  // fill the screen), the box scrolls and the horizontal scrollbar sits at
-  // the bottom of the screen, not under the longest column. Every flex level
-  // down to that box needs min-h-0 (this root too), or it grows to all its
-  // cards and the page scrolls instead. The box keeps at least 20rem on a
-  // short screen (the page scrolls then). Anywhere without a bounded height,
-  // it grows to its cards as before.
+  // Each column scrolls on its own: its name stays put at the top and only
+  // its cards move (founder 2026-12-09: scrolling To Do must not move In
+  // Progress; team report 2026-12-02: down a long board, nobody could tell
+  // In Progress from In QA). Given a bounded height (the List page lays a
+  // board out to fill the screen), the box is exactly that tall, scrolls
+  // sideways only, and every column fills it, so a column taller than the
+  // screen scrolls inside itself. Every flex level down to that box needs
+  // min-h-0 (this root too), or it grows to all its cards and the page
+  // scrolls instead. The box keeps at least 20rem on a short screen (the
+  // page scrolls then). Anywhere without a bounded height, the columns grow
+  // to their cards as before. A card dragged near a column's top or bottom
+  // edge scrolls that column (the browser does this for a native drag).
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {error ? (
@@ -720,8 +722,8 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
           <p className="text-base text-zinc-500">This board has no statuses yet. Add a status to group your cards into columns.</p>
         </div>
       ) : (
-      <div className="min-h-80 flex-1 overflow-auto pb-2">
-      <div className="flex min-h-full w-max min-w-full gap-3">
+      <div className="flex min-h-80 flex-1 overflow-x-auto overflow-y-hidden pb-2">
+      <div className="flex w-max min-w-full shrink-0 gap-3">
         {statuses.map((meta) => {
           const status = meta.value;
           const cards = grouped.get(status) ?? [];
@@ -752,7 +754,7 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
               title={refusal ?? undefined}
               // Dark: the faint lift light mode has, never a grey slab on the
               // black page (founder 2026-11-28); the cards keep their border.
-              className={`group/col flex flex-col w-[300px] flex-shrink-0 rounded-xl bg-zinc-100/60 dark:bg-subtle p-2 transition-[opacity,background-color] ${
+              className={`group/col flex min-h-0 flex-col w-[300px] flex-shrink-0 rounded-xl bg-zinc-100/60 dark:bg-subtle p-2 transition-[opacity,background-color] ${
                 refusesDrag
                   ? `opacity-50 ${isHover ? "cursor-not-allowed outline-2 outline-dashed -outline-offset-2 outline-zinc-400" : ""}`
                   : isHover ? "outline-2 outline-dashed -outline-offset-2 outline-[var(--os-brand)]" : ""
@@ -777,11 +779,9 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
                 setDropAt(null);
               }}
             >
-              {/* Sticky: the name stays in view while the cards scroll under
-                  it, so it carries the column's colour, opaque (the column's
-                  own light tint is see-through, and cards would show). */}
+              {/* The name never scrolls: only the cards under it do. */}
               <div
-                className="sticky top-0 z-10 -mt-1 flex items-center gap-2 rounded-t-md bg-[color-mix(in_srgb,var(--color-zinc-100)_60%,var(--color-app))] px-1 pt-1.5 pb-2.5 dark:bg-subtle"
+                className="-mt-1 flex shrink-0 items-center gap-2 px-1 pt-1.5 pb-1"
                 onDragOver={(e) => {
                   if (!canEdit || !dragId) return;
                   e.preventDefault();
@@ -810,8 +810,11 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
                 ) : null}
               </div>
 
+              {/* The cards scroll here. The padding keeps a selected card's
+                  ring and the drop line above the first card inside the
+                  scroll edge, which would clip them. */}
               <div
-                className="relative flex-1 space-y-2 min-h-[40px]"
+                className="relative -mx-1 min-h-[40px] flex-1 space-y-2 overflow-y-auto px-1 pt-1.5 pb-1"
                 onDragOver={(e) => {
                   if (!canEdit || !dragId) return;
                   e.preventDefault();
