@@ -561,7 +561,7 @@ export function BoardItemDetail({
           itemId={item.id}
           canEdit={canEdit}
           onOpenItem={onOpenItem}
-          refreshKey={item.status ?? ""}
+          refreshKey={`${item.status ?? ""}:${refreshToken}`}
           onCountChange={setDepCount}
           onBlockedChange={setBlockedBy}
           autoOpen={revealed.has("dependencies")}

@@ -3,7 +3,7 @@
 // ./dependency-rule.ts, re-exported here.
 
 import { prisma } from "@/lib/prisma";
-import { getBoardStatuses } from "@/lib/board-items-shared";
+import { getBoardStatuses, isDoneStatus } from "@/lib/board-items-shared";
 import { idsWithRole, nodeRoles } from "@/lib/access/node-access";
 import { escapeLike } from "@/lib/like-escape";
 import { NOT_SYSTEM_ITEMS } from "@/lib/system-items";
@@ -52,15 +52,19 @@ export interface DependencyRow {
   statusColor: string | null;
   done: boolean;
   listName: string;
+  /** This viewer may remove it: Can edit on the task that waits. */
+  canRemove: boolean;
 }
 
 export interface DependencyList {
   waitingOn: DependencyRow[];
   blocking: DependencyRow[];
   /** Tasks on each side this viewer cannot open: counted, never named. */
-  hiddenWaitingOn: Array<{ linkId: string; done: boolean }>;
+  hiddenWaitingOn: Array<{ linkId: string; done: boolean; canRemove: boolean }>;
   hiddenBlocking: number;
-  /** Tasks this one waits on that are not done, readable or not. */
+  /** Tasks this one waits on that are not done, readable or not: what holds
+   *  it up. 0 once this task is done (a dependency added after it was
+   *  completed, or a blocker reopened, does not undo it). */
   unfinished: number;
 }
 
@@ -103,7 +107,18 @@ export async function listDependencies(viewer: DependencyViewer, itemId: string)
   const openable = new Set((await openableTasks(viewer, live)).map((t) => t.id));
   const byId = new Map(live.map((t) => [t.id, t] as const));
 
-  const rowFor = (linkId: string, taskId: string): DependencyRow | null => {
+  // Who may remove each one: Can edit on the task that waits (this one for
+  // "Waiting on", the other for "Blocking"), as removeDependency decides.
+  const canEdit = async (id: string) => !("error" in (await gateItem(id, viewer, "edit")));
+  const blockingIds = inLinks.map((l) => l.sourceId).filter((id) => openable.has(id));
+  const [editsThis, self, editsBlocking] = await Promise.all([
+    canEdit(itemId),
+    prisma.item.findFirst({ where: { id: itemId, organizationId: org }, select: { status: true, board: { select: { statuses: true } } } }),
+    Promise.all(blockingIds.map(async (id) => [id, await canEdit(id)] as const)).then((pairs) => new Map(pairs)),
+  ]);
+  const selfDone = self ? isDoneStatus(getBoardStatuses(self.board), self.status) : false;
+
+  const rowFor = (linkId: string, taskId: string, canRemove: boolean): DependencyRow | null => {
     const t = byId.get(taskId);
     if (!t || !openable.has(taskId)) return null;
     const statuses = lists.get(t.boardId)!.statuses;
@@ -117,26 +132,27 @@ export async function listDependencies(viewer: DependencyViewer, itemId: string)
       statusColor: opt?.color ?? null,
       done: !open.has(taskId),
       listName: boardById.get(t.boardId)?.name ?? "",
+      canRemove,
     };
   };
 
   const waitingOn: DependencyRow[] = [];
-  const hiddenWaitingOn: Array<{ linkId: string; done: boolean }> = [];
+  const hiddenWaitingOn: Array<{ linkId: string; done: boolean; canRemove: boolean }> = [];
   for (const l of outLinks) {
     if (!byId.has(l.targetId)) continue;
-    const row = rowFor(l.id, l.targetId);
+    const row = rowFor(l.id, l.targetId, editsThis);
     if (row) waitingOn.push(row);
-    else hiddenWaitingOn.push({ linkId: l.id, done: !open.has(l.targetId) });
+    else hiddenWaitingOn.push({ linkId: l.id, done: !open.has(l.targetId), canRemove: editsThis });
   }
   const blocking: DependencyRow[] = [];
   let hiddenBlocking = 0;
   for (const l of inLinks) {
     if (!byId.has(l.sourceId)) continue;
-    const row = rowFor(l.id, l.sourceId);
+    const row = rowFor(l.id, l.sourceId, editsBlocking.get(l.sourceId) === true);
     if (row) blocking.push(row);
     else hiddenBlocking += 1;
   }
-  const unfinished = outLinks.filter((l) => open.has(l.targetId)).length;
+  const unfinished = selfDone ? 0 : outLinks.filter((l) => open.has(l.targetId)).length;
   return { waitingOn, blocking, hiddenWaitingOn, hiddenBlocking, unfinished };
 }
 

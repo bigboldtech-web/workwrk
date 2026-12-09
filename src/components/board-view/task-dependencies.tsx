@@ -32,12 +32,14 @@ interface DepRow {
   statusColor: string | null;
   done: boolean;
   listName: string;
+  /** Can edit on the task that waits (the server's answer). */
+  canRemove: boolean;
 }
 
 interface DepList {
   waitingOn: DepRow[];
   blocking: DepRow[];
-  hiddenWaitingOn: Array<{ linkId: string; done: boolean }>;
+  hiddenWaitingOn: Array<{ linkId: string; done: boolean; canRemove: boolean }>;
   hiddenBlocking: number;
   unfinished: number;
 }
@@ -120,6 +122,20 @@ export function TaskDependencies({ itemId, canEdit, onOpenItem, refreshKey, onCo
       alive = false;
     };
   }, [itemId, refreshKey, tick]);
+
+  // A blocker finished in another tab or by someone else says nothing to
+  // this task: read again when the person comes back to the window.
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState === "visible") reload();
+    };
+    window.addEventListener("focus", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.removeEventListener("focus", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [reload]);
 
   useEffect(() => {
     if (!deps) {
@@ -247,8 +263,8 @@ function Group({
   title: string;
   hint: string;
   rows: DepRow[];
-  /** "Waiting on" tasks the reader cannot open: each removable. */
-  hidden: Array<{ linkId: string; done: boolean }>;
+  /** "Waiting on" tasks the reader cannot open: each removable by an editor of this task. */
+  hidden: Array<{ linkId: string; done: boolean; canRemove: boolean }>;
   /** "Blocking" tasks the reader cannot open: a count only. */
   hiddenCount: number;
   canEdit: boolean;
@@ -305,7 +321,7 @@ function Group({
                   {r.statusLabel || "No status"}
                 </span>
               </button>
-              {canEdit ? (
+              {r.canRemove ? (
                 <RemoveButton busy={busyLink === r.linkId} label={`Remove "${r.title}"`} onClick={() => void onRemove(r.linkId)} />
               ) : null}
             </li>
@@ -317,7 +333,7 @@ function Group({
                 <span className="flex-1 truncate">A task you can&apos;t open</span>
                 <span className="shrink-0 text-xs">{h.done ? "Done" : "Not done"}</span>
               </span>
-              {canEdit ? (
+              {h.canRemove ? (
                 <RemoveButton busy={busyLink === h.linkId} label="Remove the task you can't open" onClick={() => void onRemove(h.linkId)} />
               ) : null}
             </li>
@@ -366,6 +382,9 @@ function DependencyPicker({
 }) {
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<Candidate[] | null>(null);
+  // The query `rows` answer: Enter picks only from the answer to what is
+  // typed now, never the last query's first row.
+  const [rowsFor, setRowsFor] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -379,9 +398,13 @@ function DependencyPicker({
       try {
         const res = await fetch(`/api/items/${encodeURIComponent(itemId)}/dependencies?pick=1&q=${encodeURIComponent(query.trim())}`, { cache: "no-store" });
         const data = await res.json().catch(() => null);
-        if (live) setRows(res.ok && Array.isArray(data?.candidates) ? (data.candidates as Candidate[]) : []);
+        if (!live) return;
+        setRows(res.ok && Array.isArray(data?.candidates) ? (data.candidates as Candidate[]) : []);
+        setRowsFor(query.trim());
       } catch {
-        if (live) setRows([]);
+        if (!live) return;
+        setRows([]);
+        setRowsFor(query.trim());
       }
     }, query ? 200 : 0);
     return () => {
@@ -415,7 +438,7 @@ function DependencyPicker({
               e.stopPropagation();
               onClose();
             }
-            if (e.key === "Enter" && shown[0]) {
+            if (e.key === "Enter" && shown[0] && rowsFor === query.trim()) {
               e.preventDefault();
               void pick(shown[0].id);
             }

@@ -791,7 +791,11 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
                   e.preventDefault();
                   e.stopPropagation();
                   setHoverColumn(status);
-                  // Over the column's name: the top.
+                  // Over the column's name: the top. A column scrolled down
+                  // scrolls back up, so the drop line (and where the card
+                  // lands) is in view.
+                  const cardsBox = e.currentTarget.nextElementSibling;
+                  if (cardsBox instanceof HTMLElement && cardsBox.scrollTop > 0) cardsBox.scrollTo({ top: 0, behavior: "smooth" });
                   showDrop(status, 0);
                 }}
               >
@@ -834,7 +838,7 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
                   showDrop(status, indexAtPointer(e.clientY, boxes, others.length));
                 }}
               >
-                {lineAt !== null && others.length === 0 ? <DropLine edge="top" /> : null}
+                {lineAt !== null && others.length === 0 ? <DropLine edge="inside" /> : null}
                 {cards.map((card) => {
                   // A card shown here THROUGH A LINK: edited only as far as
                   // the task role goes, dragged only when its home set is
@@ -1430,11 +1434,13 @@ function KanbanCard({
 }
 
 /** Where a dragged card would land: a line between cards that never moves them. */
-function DropLine({ edge }: { edge: "top" | "bottom" }) {
+/** "inside": an empty column's line, drawn inside the cards box, whose own
+ *  scroll edge would clip one drawn above it. */
+function DropLine({ edge }: { edge: "top" | "bottom" | "inside" }) {
   return (
     <span
       aria-hidden
-      className={`pointer-events-none absolute inset-x-1 z-[1] h-0.5 rounded-full bg-[var(--os-brand)] ${edge === "top" ? "-top-[5px]" : "-bottom-[5px]"}`}
+      className={`pointer-events-none absolute inset-x-1 z-[1] h-0.5 rounded-full bg-[var(--os-brand)] ${edge === "top" ? "-top-[5px]" : edge === "bottom" ? "-bottom-[5px]" : "top-0.5"}`}
     />
   );
 }

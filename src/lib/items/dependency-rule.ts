@@ -176,3 +176,57 @@ export async function wouldLoop(db: Db, organizationId: string, waiterId: string
   }
   return false;
 }
+
+/**
+ * Rows in an order where every task comes after the tasks it waits on among
+ * them, otherwise in the order given (pure). A bulk "Done" over A and B,
+ * with A waiting on B, then completes B first and A after it, instead of
+ * refusing A because B was still open when A's turn came. A loop (refused
+ * at creation, so only from old data) keeps the given order for what is left.
+ */
+export function blockersFirst<T>(
+  rows: readonly T[],
+  idOf: (row: T) => string,
+  edges: ReadonlyArray<{ waiter: string; blocker: string }>,
+): T[] {
+  const ids = new Set(rows.map(idOf));
+  const waitsOn = new Map<string, Set<string>>();
+  for (const e of edges) {
+    if (e.waiter === e.blocker || !ids.has(e.waiter) || !ids.has(e.blocker)) continue;
+    const set = waitsOn.get(e.waiter) ?? new Set<string>();
+    set.add(e.blocker);
+    waitsOn.set(e.waiter, set);
+  }
+  if (waitsOn.size === 0) return [...rows];
+  const out: T[] = [];
+  const placed = new Set<string>();
+  let left = [...rows];
+  while (left.length > 0) {
+    const ready = left.filter((r) => [...(waitsOn.get(idOf(r)) ?? [])].every((b) => placed.has(b)));
+    if (ready.length === 0) {
+      out.push(...left);
+      break;
+    }
+    for (const r of ready) {
+      out.push(r);
+      placed.add(idOf(r));
+    }
+    left = left.filter((r) => !placed.has(idOf(r)));
+  }
+  return out;
+}
+
+/** The dependencies between these tasks (both ends among them). */
+export async function dependencyEdgesWithin(
+  db: Db,
+  organizationId: string,
+  itemIds: readonly string[],
+): Promise<Array<{ waiter: string; blocker: string }>> {
+  if (itemIds.length < 2) return [];
+  const ids = [...new Set(itemIds)];
+  const rows = await db.entityLink.findMany({
+    where: { organizationId, relationKind: DEPENDENCY_RELATION, sourceType: "BOARD_ITEM", sourceId: { in: ids }, targetType: "BOARD_ITEM", targetId: { in: ids } },
+    select: { sourceId: true, targetId: true },
+  });
+  return rows.map((r) => ({ waiter: r.sourceId, blocker: r.targetId }));
+}

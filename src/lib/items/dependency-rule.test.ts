@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   assertNotBlocked,
+  blockersFirst,
+  dependencyEdgesWithin,
   blockedMessage,
   DependencyRefusal,
   stillBlocking,
@@ -168,5 +170,32 @@ describe("wouldLoop", () => {
   it("only this workspace's links count", async () => {
     const { db } = fakeDb([waits("B", "A", "org2")], [], []);
     expect(await wouldLoop(db, ORG, "A", "B")).toBe(false);
+  });
+});
+
+describe("blockersFirst (bulk status changes)", () => {
+  const id = (r: { id: string }) => r.id;
+  const rows = (...ids: string[]) => ids.map((x) => ({ id: x }));
+
+  it("puts a task after the tasks it waits on, the rest in the order given", () => {
+    // A waits on B, B waits on C; D is unrelated.
+    const out = blockersFirst(rows("A", "D", "B", "C"), id, [{ waiter: "A", blocker: "B" }, { waiter: "B", blocker: "C" }]);
+    expect(out.map(id)).toEqual(["D", "C", "B", "A"]);
+  });
+
+  it("ignores links to tasks outside the batch, and changes nothing without links", () => {
+    expect(blockersFirst(rows("A", "B"), id, [{ waiter: "A", blocker: "X" }]).map(id)).toEqual(["A", "B"]);
+    expect(blockersFirst(rows("B", "A"), id, []).map(id)).toEqual(["B", "A"]);
+  });
+
+  it("a loop from old data keeps the given order for what is left, and loses no row", () => {
+    const out = blockersFirst(rows("A", "B", "C"), id, [{ waiter: "A", blocker: "B" }, { waiter: "B", blocker: "A" }]);
+    expect(out.map(id)).toEqual(["C", "A", "B"]);
+  });
+
+  it("reads only links with both ends in the batch", async () => {
+    const { db } = fakeDb([waits("A", "B"), waits("A", "X"), waits("Y", "B")], [], []);
+    expect(await dependencyEdgesWithin(db, ORG, ["A", "B"])).toEqual([{ waiter: "A", blocker: "B" }]);
+    expect(await dependencyEdgesWithin(db, ORG, ["A"])).toEqual([]);
   });
 });
