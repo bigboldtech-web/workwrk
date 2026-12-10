@@ -27,6 +27,7 @@ import { BulkActionBar } from "./bulk-action-bar";
 import { type ContextMenuHandle } from "@/components/layout/os/more-portal";
 import { useConfirm } from "@/components/ui/dialog-provider";
 import { accessMessage } from "@/lib/access-message";
+import { BLOCKED_CODE } from "@/lib/items/dependency-rule";
 import {
   assignedRowEditable,
   boardStatusFor,
@@ -96,6 +97,9 @@ interface BoardKanbanViewProps {
 
 // What a bulk refusal of a card shown here THROUGH A LINK means.
 const LINKED_ARCHIVE_REFUSED = "Tasks shown here from other Lists can't be archived or deleted from this List. Remove them from this List instead, or open their home List.";
+// A bulk status change that would complete a task still waiting on a task
+// that is not done (src/lib/items/dependency-rule.ts).
+const BLOCKED_BULK_REFUSED = "Some tasks weren't completed because they're waiting on tasks that aren't done yet.";
 
 export function BoardKanbanView({ boardId, initialItems, initialFields, statuses, canEdit, assigneeEdit = null, canDeleteTasks, currentUserId, onOpenItem, onItemCreated, onItemPatched, onItemRemoved, onItemsRefreshed, priorityEnabled = true, tagsEnabled = true, timeTrackingEnabled = true, loadedSettings = null, statusOf: statusOfProp, personalList = false, subtaskDisplay = "collapsed" }: BoardKanbanViewProps) {
   const confirm = useConfirm();
@@ -225,35 +229,56 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
   // the others stay visible, unchanged and selected, and are named in the
   // error banner for a retry.
   const runBulk = useCallback(async (ids: string[], patch: Record<string, unknown>): Promise<{ succeeded: string[]; failed: string[]; reasons: string[] }> => {
+    type Answer = { id: string; ok: boolean; reason?: string };
+    const BATCH = 10;
+    const pass = async (list: string[]): Promise<Answer[]> => {
+      const out: Answer[] = [];
+      for (let i = 0; i < list.length; i += BATCH) {
+        const batch = list.slice(i, i + BATCH);
+        out.push(...(await Promise.all(
+          batch.map(async (id): Promise<Answer> => {
+            try {
+              const res = await fetch(`/api/items/${id}`, {
+                method: "PATCH",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ ...patch, contextBoardId: boardId }),
+              });
+              if (res.ok) return { id, ok: true };
+              const data = (await res.json().catch(() => null)) as { error?: unknown; code?: unknown } | null;
+              // A completion held up by dependencies is told apart by its code
+              // (its `error` is the sentence), for the retry and the banner.
+              if (data?.code === BLOCKED_CODE) return { id, ok: false, reason: "blocked" };
+              return { id, ok: false, reason: typeof data?.error === "string" ? data.error : undefined };
+            } catch {
+              // Network failure: this card is unchanged and stays selected.
+              return { id, ok: false };
+            }
+          }),
+        )));
+      }
+      return out;
+    };
+    // Cards go ten at a time, so a card waiting on another card of the same
+    // selection can be sent before that one lands, and be refused. Those are
+    // sent again after each pass that landed something, until a pass lands
+    // nothing: a chain finishes in order, and one waiting on a task outside
+    // the selection is refused once more and named.
+    const last = new Map<string, Answer>();
+    let toSend = ids;
+    while (toSend.length > 0) {
+      const answers = await pass(toSend);
+      for (const a of answers) last.set(a.id, a);
+      toSend = answers.some((a) => a.ok) ? answers.filter((a) => !a.ok && a.reason === "blocked").map((a) => a.id) : [];
+    }
     const succeeded: string[] = [];
     const failed: string[] = [];
     const reasons: string[] = [];
-    const BATCH = 10;
-    for (let i = 0; i < ids.length; i += BATCH) {
-      const batch = ids.slice(i, i + BATCH);
-      const answers = await Promise.all(
-        batch.map(async (id) => {
-          try {
-            const res = await fetch(`/api/items/${id}`, {
-              method: "PATCH",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ ...patch, contextBoardId: boardId }),
-            });
-            if (res.ok) return { id, ok: true as const };
-            const data = (await res.json().catch(() => null)) as { error?: unknown } | null;
-            return { id, ok: false as const, reason: typeof data?.error === "string" ? data.error : undefined };
-          } catch {
-            // Network failure: this card is unchanged and stays selected.
-            return { id, ok: false as const, reason: undefined };
-          }
-        }),
-      );
-      for (const a of answers) {
-        if (a.ok) succeeded.push(a.id);
-        else {
-          failed.push(a.id);
-          if (a.reason) reasons.push(a.reason);
-        }
+    for (const id of ids) {
+      const a = last.get(id);
+      if (a?.ok) succeeded.push(id);
+      else {
+        failed.push(id);
+        if (a?.reason) reasons.push(a.reason);
       }
     }
     return { succeeded, failed, reasons };
@@ -262,6 +287,7 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
     const out: string[] = [];
     if (reasons.includes("invalid_status")) out.push("Some tasks from other Lists weren't changed because that status isn't one of their home List's statuses.");
     if (reasons.includes("use_list_link")) out.push(LINKED_ARCHIVE_REFUSED);
+    if (reasons.includes("blocked")) out.push(BLOCKED_BULK_REFUSED);
     return out.length ? ` ${out.join(" ")}` : "";
   };
   const linkedIdsOf = useCallback((ids: string[]) => {
@@ -695,16 +721,18 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
   // The card being dragged, read by each column to say whether it may go there.
   const dragCard = useMemo(() => (dragId ? items.find((r) => r.id === dragId) ?? null : null), [dragId, items]);
 
-  // The columns scroll inside their own box, both ways, so each column's name
-  // stays at the top while its cards scroll under it (team report
-  // 2026-12-02: scrolled down a long board, nobody could tell In Progress
-  // from In QA). Given a bounded height (the List page lays a board out to
-  // fill the screen), the box scrolls and the horizontal scrollbar sits at
-  // the bottom of the screen, not under the longest column. Every flex level
-  // down to that box needs min-h-0 (this root too), or it grows to all its
-  // cards and the page scrolls instead. The box keeps at least 20rem on a
-  // short screen (the page scrolls then). Anywhere without a bounded height,
-  // it grows to its cards as before.
+  // Each column scrolls on its own: its name stays put at the top and only
+  // its cards move (founder 2026-12-09: scrolling To Do must not move In
+  // Progress; team report 2026-12-02: down a long board, nobody could tell
+  // In Progress from In QA). Given a bounded height (the List page lays a
+  // board out to fill the screen), the box is exactly that tall, scrolls
+  // sideways only, and every column fills it, so a column taller than the
+  // screen scrolls inside itself. Every flex level down to that box needs
+  // min-h-0 (this root too), or it grows to all its cards and the page
+  // scrolls instead. The box keeps at least 20rem on a short screen (the
+  // page scrolls then). Anywhere without a bounded height, the columns grow
+  // to their cards as before. A card dragged near a column's top or bottom
+  // edge scrolls that column (the browser does this for a native drag).
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {error ? (
@@ -720,8 +748,8 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
           <p className="text-base text-zinc-500">This board has no statuses yet. Add a status to group your cards into columns.</p>
         </div>
       ) : (
-      <div className="min-h-80 flex-1 overflow-auto pb-2">
-      <div className="flex min-h-full w-max min-w-full gap-3">
+      <div className="flex min-h-80 flex-1 overflow-x-auto overflow-y-hidden pb-2">
+      <div className="flex w-max min-w-full shrink-0 gap-3">
         {statuses.map((meta) => {
           const status = meta.value;
           const cards = grouped.get(status) ?? [];
@@ -752,7 +780,7 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
               title={refusal ?? undefined}
               // Dark: the faint lift light mode has, never a grey slab on the
               // black page (founder 2026-11-28); the cards keep their border.
-              className={`group/col flex flex-col w-[300px] flex-shrink-0 rounded-xl bg-zinc-100/60 dark:bg-subtle p-2 transition-[opacity,background-color] ${
+              className={`group/col flex min-h-0 flex-col w-[300px] flex-shrink-0 rounded-xl bg-zinc-100/60 dark:bg-subtle p-2 transition-[opacity,background-color] ${
                 refusesDrag
                   ? `opacity-50 ${isHover ? "cursor-not-allowed outline-2 outline-dashed -outline-offset-2 outline-zinc-400" : ""}`
                   : isHover ? "outline-2 outline-dashed -outline-offset-2 outline-[var(--os-brand)]" : ""
@@ -777,17 +805,21 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
                 setDropAt(null);
               }}
             >
-              {/* Sticky: the name stays in view while the cards scroll under
-                  it, so it carries the column's colour, opaque (the column's
-                  own light tint is see-through, and cards would show). */}
+              {/* The name never scrolls: only the cards under it do. */}
               <div
-                className="sticky top-0 z-10 -mt-1 flex items-center gap-2 rounded-t-md bg-[color-mix(in_srgb,var(--color-zinc-100)_60%,var(--color-app))] px-1 pt-1.5 pb-2.5 dark:bg-subtle"
+                className="-mt-1 flex shrink-0 items-center gap-2 px-1 pt-1.5 pb-1"
                 onDragOver={(e) => {
                   if (!canEdit || !dragId) return;
                   e.preventDefault();
                   e.stopPropagation();
                   setHoverColumn(status);
-                  // Over the column's name: the top.
+                  // Over the column's name: the top. A column scrolled down
+                  // jumps back up, so the drop line (and where the card
+                  // lands) is in view. At once, not smoothly: dragover fires
+                  // every few milliseconds and would restart a smooth scroll
+                  // each time.
+                  const cardsBox = e.currentTarget.nextElementSibling;
+                  if (cardsBox instanceof HTMLElement && cardsBox.scrollTop > 0) cardsBox.scrollTop = 0;
                   showDrop(status, 0);
                 }}
               >
@@ -810,8 +842,15 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
                 ) : null}
               </div>
 
+              {/* The cards scroll here. The padding keeps a selected card's
+                  ring and the drop line above the first card inside the
+                  scroll edge, which would clip them. While cards are
+                  selected the bulk bar floats over the bottom of the
+                  screen, so every column can scroll its end out from under
+                  it. */}
               <div
-                className="relative flex-1 space-y-2 min-h-[40px]"
+                className="relative -mx-1 min-h-[40px] flex-1 space-y-2 overflow-y-auto px-1 pt-1.5 pb-1"
+                style={selected.size > 0 ? { paddingBottom: "4.5rem" } : undefined}
                 onDragOver={(e) => {
                   if (!canEdit || !dragId) return;
                   e.preventDefault();
@@ -827,7 +866,7 @@ export function BoardKanbanView({ boardId, initialItems, initialFields, statuses
                   showDrop(status, indexAtPointer(e.clientY, boxes, others.length));
                 }}
               >
-                {lineAt !== null && others.length === 0 ? <DropLine edge="top" /> : null}
+                {lineAt !== null && others.length === 0 ? <DropLine edge="inside" /> : null}
                 {cards.map((card) => {
                   // A card shown here THROUGH A LINK: edited only as far as
                   // the task role goes, dragged only when its home set is
@@ -1423,11 +1462,13 @@ function KanbanCard({
 }
 
 /** Where a dragged card would land: a line between cards that never moves them. */
-function DropLine({ edge }: { edge: "top" | "bottom" }) {
+/** "inside": an empty column's line, drawn inside the cards box, whose own
+ *  scroll edge would clip one drawn above it. */
+function DropLine({ edge }: { edge: "top" | "bottom" | "inside" }) {
   return (
     <span
       aria-hidden
-      className={`pointer-events-none absolute inset-x-1 z-[1] h-0.5 rounded-full bg-[var(--os-brand)] ${edge === "top" ? "-top-[5px]" : "-bottom-[5px]"}`}
+      className={`pointer-events-none absolute inset-x-1 z-[1] h-0.5 rounded-full bg-[var(--os-brand)] ${edge === "top" ? "-top-[5px]" : edge === "bottom" ? "-bottom-[5px]" : "top-0.5"}`}
     />
   );
 }

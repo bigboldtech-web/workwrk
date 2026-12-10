@@ -35,6 +35,8 @@ import {
 import { canContributeBoard, getBoardForReader } from "@/lib/board";
 import { unknownUserIds } from "@/lib/assignable";
 import { getBoardStatuses } from "@/lib/board-items-shared";
+import { completionStep } from "@/lib/item-completions";
+import { assertNotBlocked, DependencyRefusal } from "@/lib/items/dependency-rule";
 import { remapStatusOnMove } from "@/lib/item-move";
 import { applyWatcherIds, readWatchers, writeWatchers } from "@/lib/item-watchers";
 import { gateItem, type ItemCtx } from "@/lib/item-gate";
@@ -598,20 +600,46 @@ export async function patchItemAs(c: ItemCtx, id: string, body: unknown): Promis
   delete (parsed.data as { checklistOp?: unknown }).checklistOp;
   const responseContext = linkedCtx ? linkedCtx.list.id : currentBoardId;
 
+  // ── Dependencies, answered before the move is written ───────────
+  // A task waiting on a task that is not done is not completed
+  // (src/lib/items/dependency-rule.ts). updateBoardItem and moveBoardItem
+  // hold every write to the rule inside their transactions; it is answered
+  // here first as well, so a refused completion never leaves a move behind.
+  const finalStatus = parsed.data.status !== undefined ? parsed.data.status : remap ? remap.status : gate.item.status;
+  const completes = completionStep(
+    { statuses: getBoardStatuses(gate.item.board), status: gate.item.status },
+    { statuses: currentStatuses, status: finalStatus },
+  ) === "enter";
+  if (completes) {
+    try {
+      await assertNotBlocked(prisma, c.organizationId, [id]);
+    } catch (err) {
+      if (err instanceof DependencyRefusal) return NextResponse.json(err.body, { status: 409 });
+      throw err;
+    }
+  }
+
   // ── The move itself ──────────────────────────────────────────────
   let moved: { toBoardId: string; toListName: string; status: string | null; reason: string } | null = null;
   if (target && remap) {
-    await moveBoardItem({
-      itemId: id,
-      toBoardId: target.id,
-      status: remap.status,
-      actorId: c.userId,
-      // The subtasks travel with the parent, so they need the same remap: a
-      // child left carrying a status the target List does not declare drops
-      // out of every group-by there.
-      fromStatuses: getBoardStatuses(gate.item.board),
-      toStatuses: getBoardStatuses(target),
-    });
+    try {
+      await moveBoardItem({
+        itemId: id,
+        toBoardId: target.id,
+        status: remap.status,
+        actorId: c.userId,
+        // The subtasks travel with the parent, so they need the same remap: a
+        // child left carrying a status the target List does not declare drops
+        // out of every group-by there.
+        fromStatuses: getBoardStatuses(gate.item.board),
+        toStatuses: getBoardStatuses(target),
+      });
+    } catch (err) {
+      // A subtask the remap would complete, still waiting on a task that is
+      // not done: the move was rolled back whole.
+      if (err instanceof DependencyRefusal) return NextResponse.json(err.body, { status: 409 });
+      throw err;
+    }
     moved = { toBoardId: target.id, toListName: target.name, status: remap.status, reason: remap.reason };
     // BOTH Lists hear about it. Publishing only the target left every viewer
     // of the source List watching a row that had already vanished from it.
@@ -823,6 +851,7 @@ export async function patchItemAs(c: ItemCtx, id: string, body: unknown): Promis
     return NextResponse.json({ item: (await rowFor()) ?? updated, ...(moved ? { moved } : {}) });
   } catch (err) {
     if (err instanceof Refusal) return NextResponse.json(err.body, { status: err.status });
+    if (err instanceof DependencyRefusal) return NextResponse.json(err.body, { status: 409 });
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to update item" },
       { status: 400 },

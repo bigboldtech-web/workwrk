@@ -113,3 +113,23 @@ describe("a row written through an AI app", () => {
     expect(describeItemActivity({ action: "COMMENTED", meta: { via: { kind: "mcp", app: "  " } } })).toBe("commented");
   });
 });
+
+describe("dependencies in the Activity tab (src/lib/items/dependencies.ts)", () => {
+  const dep = (action: string, side?: string) => describeItemActivity({ action, meta: { targetType: "BOARD_ITEM", relationKind: "WAITING_ON", ...(side ? { side } : {}) } });
+
+  it("says which way the dependency runs, from this task's side", () => {
+    expect(dep("LINK_ADDED", "waiting_on")).toBe("made this task wait on another task");
+    expect(dep("LINK_ADDED", "blocking")).toBe("made another task wait on this one");
+    expect(dep("LINK_REMOVED", "waiting_on")).toBe("removed a task this one was waiting on");
+    expect(dep("LINK_REMOVED", "blocking")).toBe("removed a task that was waiting on this one");
+  });
+
+  it("a row with no side (the generic link route's removal) reads from the waiting task", () => {
+    expect(dep("LINK_REMOVED")).toBe("removed a task this one was waiting on");
+  });
+
+  it("other links read as before", () => {
+    expect(describeItemActivity({ action: "LINK_ADDED", meta: { targetType: "NOTE", relationKind: "LINKED" } })).toBe("linked something to this task");
+    expect(describeItemActivity({ action: "LINK_REMOVED", meta: {} })).toBe("removed a link from this task");
+  });
+});

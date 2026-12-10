@@ -6,6 +6,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { canMutateLinkFromSource, linkWriteRefusalFor } from "@/lib/entity-link-authz";
 import { logActivity } from "@/lib/item-thread";
+import { DEPENDENCY_RELATION } from "@/lib/items/dependency-rule";
 
 async function ctx() {
   const session = await getServerSession(authOptions);
@@ -29,6 +30,12 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     select: { id: true, sourceType: true, sourceId: true, targetType: true, targetId: true, relationKind: true },
   });
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  // A task dependency is removed where it is added (removeDependency): its
+  // own permission rule (Can edit on either task) and an Activity line on
+  // both tasks. Answered after the lookup, so it says nothing a 404 hides.
+  if (existing.relationKind === DEPENDENCY_RELATION && existing.sourceType === "BOARD_ITEM" && existing.targetType === "BOARD_ITEM") {
+    return NextResponse.json({ error: "Remove it from the task's Dependencies section." }, { status: 400 });
+  }
 
   // Same governance-source edit gate the create path enforces.
   const session = { user: { id: c.userId, organizationId: c.organizationId, accessLevel: c.accessLevel } };

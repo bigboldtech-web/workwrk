@@ -179,9 +179,17 @@ function describeAction(row: ActivityDescribeInput, opts: ActivityDescribeOption
       return "attached a file";
     case "ATTACHMENT_REMOVED":
       return "removed an attached file";
+    // A dependency names no task: a reader of this one may not be able to
+    // open the other (src/lib/items/dependencies.ts).
     case "LINK_ADDED":
+      if (meta.relationKind === "WAITING_ON") {
+        return meta.side === "blocking" ? "made another task wait on this one" : "made this task wait on another task";
+      }
       return "linked something to this task";
     case "LINK_REMOVED":
+      if (meta.relationKind === "WAITING_ON") {
+        return meta.side === "blocking" ? "removed a task that was waiting on this one" : "removed a task this one was waiting on";
+      }
       return "removed a link from this task";
     case "RECUR_SET":
       return "turned on repeat";

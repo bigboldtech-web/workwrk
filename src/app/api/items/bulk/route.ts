@@ -34,6 +34,7 @@ import { listLinksAvailable, listReader, topLevelAncestor, withListLinks, type L
 import { prisma } from "@/lib/prisma";
 import { dispatchEvent } from "@/services/webhookDispatcher";
 import { fieldChanges } from "@/lib/automation/field-changes";
+import { blockersFirst, DependencyRefusal, dependencyEdgesWithin } from "@/lib/items/dependency-rule";
 
 export const dynamic = "force-dynamic";
 
@@ -68,7 +69,7 @@ const bodySchema = z.object({
 
 type RowOutcome =
   | { id: string; ok: true }
-  | { id: string; ok: false; reason: "not_found" | "no_access" | "failed" | "invalid_status" | "use_list_link" };
+  | { id: string; ok: false; reason: "not_found" | "no_access" | "failed" | "invalid_status" | "use_list_link" | "blocked" };
 
 export async function POST(req: NextRequest) {
   const c = await itemCtx();
@@ -108,7 +109,7 @@ export async function POST(req: NextRequest) {
   // Sequential, not parallel. Two hundred concurrent gates each firing three
   // access queries is a self-inflicted load spike, and a bulk edit is not a
   // latency-sensitive path: the bar shows a saving dot while it runs.
-  const gated: Array<{ id: string; gate: Extract<Awaited<ReturnType<typeof gateItem>>, { item: unknown }> }> = [];
+  let gated: Array<{ id: string; gate: Extract<Awaited<ReturnType<typeof gateItem>>, { item: unknown }> }> = [];
   for (const id of ids) {
     const gate = await gateItem(id, c, patch.archive ? "delete" : "edit");
     if ("error" in gate) {
@@ -136,6 +137,14 @@ export async function POST(req: NextRequest) {
     }
   }
   const contextReadable = parsed.data.contextBoardId ? await listReader(c).row(parsed.data.contextBoardId) : null;
+
+  // A status change saves the tasks others in the batch wait on first, so
+  // "Done" over a task and the task it waits on completes both
+  // (src/lib/items/dependency-rule.ts). The report keeps the request order.
+  if (patch.status !== undefined && gated.length > 1) {
+    const edges = await dependencyEdgesWithin(prisma, c.organizationId, gated.map((g) => g.id));
+    gated = blockersFirst(gated, (g) => g.id, edges);
+  }
 
   // The group the bulk status has in the Lists that declare it, read once.
   let statusHint: Awaited<ReturnType<typeof statusGroupInWorkspace>> | undefined;
@@ -259,8 +268,10 @@ export async function POST(req: NextRequest) {
         /* the save already landed; an event pipe never fails it */
       }
       results.push({ id, ok: true });
-    } catch {
-      results.push({ id, ok: false, reason: "failed" });
+    } catch (err) {
+      // "blocked": the task waits on a task that is not done, so it was not
+      // completed (src/lib/items/dependency-rule.ts); nothing of its row saved.
+      results.push({ id, ok: false, reason: err instanceof DependencyRefusal ? "blocked" : "failed" });
     }
   }
 

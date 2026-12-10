@@ -95,6 +95,7 @@ import { clampText } from "./clamp";
 // The sentences of update_task's MCP-only fields (taskPatchFor below): only
 // the MCP server sends those fields, so only it can be answered with these.
 import { MCP_TOOL_COPY } from "@/lib/mcp/mcp-copy";
+import { BLOCKED_CODE } from "@/lib/items/dependency-rule";
 
 const MCP_R = MCP_TOOL_COPY.refusals;
 
@@ -509,6 +510,10 @@ export function taskRefusal(status: number, body: Record<string, unknown>, forbi
     const home = Array.isArray(body.homeStatuses) ? (body.homeStatuses as Array<{ label?: unknown }>) : [];
     return refused(statusesSentence(home.map((s) => String(s.label ?? "")).filter(Boolean)));
   }
+  // Waiting on unfinished tasks (src/lib/items/dependency-rule.ts): the
+  // route's sentence is the rule's own, written for people and naming no
+  // task, so it is passed on, to MCP as well.
+  if (status === 409 && body.code === BLOCKED_CODE && typeof body.message === "string") return refused(body.message);
   if (status === 403) {
     if (body.reason === "source_list_read_only") return refused(ERR.cantMoveOut);
     if (body.reason === "target_list_read_only") return refused(ERR.cantAddToList);

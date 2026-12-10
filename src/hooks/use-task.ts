@@ -30,6 +30,9 @@ import type { ItemDecision } from "@/lib/item-role";
 import type { ItemBreadcrumb } from "@/lib/item-gate";
 import type { DetailPatch, ItemModuleGating } from "@/components/board-view/board-item-detail";
 import { WINDOW_EVENTS, emitItemChanged, type RealtimeEvent } from "@/lib/realtime-events";
+import { accessMessage } from "@/lib/access-message";
+import { BLOCKED_CODE } from "@/lib/items/dependency-rule";
+import { useOsToast } from "@/components/layout/os/toast";
 import {
   describeTaskLoadFailure,
   missingReasonFrom,
@@ -229,6 +232,17 @@ export function useTask(itemId: string | null | undefined, opts: { poll?: boolea
   const contextRef = useRef<TaskContext | null>(null);
   useEffect(() => { contextRef.current = data?.context ?? null; }, [data?.context]);
 
+  // Every edit saves through `patch`, and a refused one snaps back. The one
+  // refusal a person cannot work out from the snap is a completion held up
+  // by dependencies (src/lib/items/dependency-rule.ts), so the writer itself
+  // says why: the status field, Mark complete, the header's "..." menu and
+  // any later path all get it. Held in a ref: outside the toast provider
+  // useOsToast hands back a new no-op each render, which must not remake
+  // `patch` (its identity is a dependency of the save queues).
+  const { toast } = useOsToast();
+  const toastRef = useRef(toast);
+  useEffect(() => { toastRef.current = toast; }, [toast]);
+
   const patch = useCallback(
     async (body: DetailPatch, optimistic?: Partial<BoardItemRow>): Promise<TaskPatchResult> => {
       if (!itemId) return { ok: false, status: 0, payload: null };
@@ -277,7 +291,14 @@ export function useTask(itemId: string | null | undefined, opts: { poll?: boolea
           keepalive: wire.length < 60_000,
         });
         const payload = await res.json().catch(() => ({}));
-        setSaveStatus(res.ok ? "saved" : "error");
+        const blocked = res.status === 409 && (payload as { code?: unknown } | null)?.code === BLOCKED_CODE;
+        // A held-up completion is not a failed save: nothing is retried and
+        // nothing typed is lost, the status just stays. The toast says why,
+        // so the header does not also claim "Not saved, retrying".
+        setSaveStatus(res.ok ? "saved" : blocked ? "idle" : "error");
+        if (blocked) {
+          toastRef.current(accessMessage(payload, "This task is waiting on tasks that aren't done yet."), { tone: "danger", key: "task-blocked" });
+        }
         if (res.ok) {
           setLastSavedAt(new Date());
           // The host list is in another App Router slot: props cannot reach
